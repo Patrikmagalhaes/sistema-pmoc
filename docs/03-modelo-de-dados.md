@@ -446,7 +446,7 @@ Blocos: `[P]`, `[L]` (exclusão lógica só de visita `A_AGENDAR` esvaziada por 
 | `split_from_visit_id` | `uuid` FK `visit` | não | Visita original, quando `origin = 'DIVISAO'` (RN-062, DM-21). |
 | `scheduled_date` | `date` | cond. | Obrigatória em `AGENDADA` e `EM_ANDAMENTO` (RN-069). |
 | `scheduled_time` | `time` | não | Horário opcional [A VALIDAR]. |
-| `technician_user_id` | `uuid` FK `app_user` | cond. | Técnico atribuído. Obrigatório em `AGENDADA` e `EM_ANDAMENTO`. Deve ser `TECNICO` `ATIVO` no momento da atribuição (RN-073, trigger). |
+| `technician_user_id` | `uuid` FK `app_user` | cond. | Técnico atribuído. Obrigatório em `AGENDADA` e `EM_ANDAMENTO`. Deve ser `TECNICO` `ATIVO` no momento da atribuição (RN-073, trigger `visit_technician`, migração 0018). |
 | `started_at` | `timestamptz` | cond. | Obrigatório a partir de `EM_ANDAMENTO` quando iniciada pelo app (RN-080). |
 | `started_by_user_id` | `uuid` FK `app_user` | não | Quem iniciou. |
 | `device_started_at` | `timestamptz` | não | Hora do aparelho ao tocar "Iniciar visita" (06 INT-20, AF-03). Só informativa; `started_at` é a hora do servidor ao receber. |

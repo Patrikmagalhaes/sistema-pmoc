@@ -403,7 +403,7 @@ Passos – agendar:
 
 Passos – remarcar / trocar técnico (estado `A_AGENDAR` ou `AGENDADA`):
 1. ADM: em TL-131 clica "Remarcar" ou "Trocar técnico"; altera; motivo opcional; salva.
-2. Sistema: grava histórico (RN-070); notifica com data antiga e nova (RN-102, CA-19.1) ou técnico anterior, novo e cliente (RN-103). O técnico anterior deixa de ver a visita (CA-18.1).
+2. Sistema: grava histórico (RN-070); notifica com data antiga e nova (RN-102, CA-19.1) ou técnico anterior, novo e cliente (RN-103). O técnico anterior deixa de ver a visita (CA-18.1). Se data (ou horário) e técnico mudam no mesmo salvamento, saem as duas notificações, uma por regra (RN-102 e RN-103). Salvar sem mudar nada não grava histórico nem notifica.
 
 Passos – cancelar:
 1. ADM: clica "Cancelar visita"; motivo opcional; confirma (UF-09).

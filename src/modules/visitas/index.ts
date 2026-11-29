@@ -1,7 +1,19 @@
 /**
- * Módulo `visitas` (RF-17, RF-18): agenda, remarcação, divisão. Na Etapa 4 cobre só o acompanhamento
- * do recálculo do cronograma depois da emissão (RN-065, RN-066, RN-102); a agenda entra na Etapa 5.
+ * Módulo `visitas` (RF-17, RF-18): agenda, remarcação, divisão. Na Etapa 4, o acompanhamento do
+ * recálculo do cronograma depois da emissão (RN-065, RN-066, RN-102); na Etapa 5, a agenda do ADM
+ * (FL-10; TL-130, TL-131).
  */
+export {
+  type AcoesDaVisita,
+  type AvisosDeAgenda,
+  acoesDaVisita,
+  avisosDeAgenda,
+  type CampoDeAgenda,
+  dataBr,
+  mesDeReferencia,
+  noMesDeReferencia,
+  visitaAtrasada,
+} from "./domain/agenda";
 export {
   type AcompanhamentoDasVisitas,
   acompanharRecalculo,
@@ -10,10 +22,30 @@ export {
   type OcorrenciaQueEntra,
   type VisitaDoPmoc,
 } from "./domain/recalculo";
-export type { VisitaIniciada } from "./repo";
+export type {
+  EventoDoHistorico,
+  ItemDaVisita,
+  LinhaDaAgenda,
+  VisitaDetalhada,
+  VisitaIniciada,
+} from "./repo";
+export type { AgendarInput, CancelarVisitaInput } from "./schemas";
 export {
+  agendarVisita,
+  type CodigoErroVisitas,
+  cancelarVisita,
+  ErroVisitas,
+  type FiltrosBrutosDaAgenda,
   gravarAcompanhamentoNaTransacao,
+  type LinhaDaAgendaNaTela,
+  listarAgenda,
+  listarTecnicosAtivos,
+  obterVisita,
   type ResultadoAcompanhamento,
+  type ResultadoAgenda,
+  VISITAS_POR_PAGINA,
+  type VisitaNaTela,
+  type VisitasDeps,
   visitaEmAndamentoDaAtividadeNaTransacao,
   visitasIniciadasComOcorrenciasNaTransacao,
   visitasNaoIniciadasNaTransacao,
