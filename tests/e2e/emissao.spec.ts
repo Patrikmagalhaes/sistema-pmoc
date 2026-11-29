@@ -162,6 +162,15 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
     );
   });
 
+  await test.step("TL-100: o painel mostra o PMOC sem assinatura e as visitas a agendar (RF-28)", async () => {
+    await page.goto("/adm");
+    await expect(page.getByRole("heading", { name: "Painel de pendências" })).toBeVisible();
+    const pmocs = page.getByRole("table", { name: "PMOCs sem assinatura do cliente" });
+    await expect(pmocs.locator("tbody tr")).toHaveCount(1);
+    await expect(pmocs).toContainText("v1");
+    await expect(page.getByRole("table", { name: "Visitas a agendar" })).toBeVisible();
+  });
+
   await test.step("TL-010: o sino leva à central de notificações (FL-19)", async () => {
     await page.getByRole("link", { name: /^Notificações/ }).click();
     await expect(page).toHaveURL(/\/adm\/notificacoes$/);

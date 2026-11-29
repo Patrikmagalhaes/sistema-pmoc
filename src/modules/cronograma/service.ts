@@ -1,5 +1,8 @@
 import "server-only";
-import type { Tx } from "@/server/db";
+import { type FiltrosDoPainel, type GrupoDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
+import { can } from "@/modules/autorizacao";
+import type { RequestContext } from "@/server/context";
+import type { Database, Tx } from "@/server/db";
 import type { OcorrenciaExistente, Recalculo } from "./domain/cronograma";
 import * as repo from "./repo";
 
@@ -9,7 +12,7 @@ import * as repo from "./repo";
  * transação.
  */
 
-export type { OcorrenciaGravada } from "./repo";
+export type { OcorrenciaGravada, PendenciaNoPainel } from "./repo";
 
 export function ocorrenciasDoPmocNaTransacao(
   tx: Tx,
@@ -43,4 +46,18 @@ export async function marcarPendentesNaTransacao(
     grupos: grupos.length,
     notificacoes,
   };
+}
+
+export interface CronogramaDeps {
+  db: Database;
+}
+
+/** TL-100 grupo "Ocorrências pendentes" (RN-108). Só ADM; os demais recebem grupo vazio. */
+export async function listarPendenciasDoPainel(
+  ctx: RequestContext,
+  f: FiltrosDoPainel,
+  deps: CronogramaDeps,
+): Promise<GrupoDoPainel<repo.PendenciaNoPainel>> {
+  if (!can(ctx, "pendencia.resolver")) return { total: 0, linhas: [] };
+  return deps.db.withTransaction(ctx, (tx) => repo.pendenciasDoPainel(tx, f, LINHAS_POR_GRUPO));
 }

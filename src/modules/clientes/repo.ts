@@ -479,3 +479,55 @@ export async function atualizarEstadosDosContratos(
     WHERE c.id = alvo.id AND alvo.de <> alvo.para
     RETURNING c.id, alvo.de, alvo.para`)) as unknown as MudancaDeEstado[];
 }
+
+export interface ContratoAVencer {
+  contratoId: string;
+  clienteNome: string;
+  localNome: string;
+  /** `end_date` (`YYYY-MM-DD`). */
+  fim: string;
+}
+
+/**
+ * TL-100 grupo "Contratos a vencer em até N dias" (RN-113): vigente pelas datas (RN-142; `CANCELADO`
+ * prevalece) com fim até `ate`. Local que já tem contrato posterior (renovação) não aparece (inferido
+ * no RN-113).
+ */
+export async function contratosAVencer(
+  tx: Tx,
+  f: { clienteId: string | null; localId: string | null },
+  hoje: string,
+  ate: string,
+  limite: number,
+): Promise<{ total: number; linhas: ContratoAVencer[] }> {
+  const conds = [
+    sql`k.deleted_at IS NULL AND k.status <> 'CANCELADO'`,
+    sql`k.start_date <= ${hoje}::date AND k.end_date >= ${hoje}::date AND k.end_date <= ${ate}::date`,
+    sql`NOT EXISTS (SELECT 1 FROM contract n WHERE n.site_id = k.site_id AND n.deleted_at IS NULL
+      AND n.status <> 'CANCELADO' AND n.start_date > k.end_date)`,
+  ];
+  if (f.clienteId) conds.push(sql`s.client_id = ${f.clienteId}`);
+  if (f.localId) conds.push(sql`s.id = ${f.localId}`);
+  const where = sql.join(conds, sql` AND `);
+  const de = sql`FROM contract k JOIN site s ON s.id = k.site_id JOIN client c ON c.id = s.client_id`;
+  const total = (
+    (await tx.execute(sql`SELECT count(*)::int AS n ${de} WHERE ${where}`))[0] as { n: number }
+  ).n;
+  const linhas = (await tx.execute(sql`SELECT k.id AS "contratoId",
+      coalesce(c.trade_name, c.legal_name) AS "clienteNome", s.name AS "localNome",
+      to_char(k.end_date, 'YYYY-MM-DD') AS fim
+    ${de} WHERE ${where}
+    ORDER BY k.end_date, lower(s.name), k.id
+    LIMIT ${limite}`)) as unknown as ContratoAVencer[];
+  return { total, linhas };
+}
+
+/** Filtro "Local" do TL-100, dependente do cliente (RN-117): locais vivos do cliente. */
+export async function locaisDoCliente(
+  tx: Tx,
+  clienteId: string,
+): Promise<{ id: string; codigo: string; nome: string }[]> {
+  return (await tx.execute(sql`SELECT id, code AS codigo, name AS nome FROM site
+    WHERE client_id = ${clienteId} AND deleted_at IS NULL
+    ORDER BY lower(name), id`)) as unknown as { id: string; codigo: string; nome: string }[];
+}

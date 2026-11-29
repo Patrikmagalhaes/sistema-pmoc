@@ -53,6 +53,7 @@ export type {
   EstadoVersao,
   ModeloDisponivel,
   Pmoc,
+  PmocSemAssinatura,
   TipoDoPlano,
   VersaoDoPmoc,
 } from "./repo";
@@ -78,6 +79,7 @@ export {
   incluirAtividadeDaBiblioteca,
   incluirAtividadeNova,
   incluirTipoNoPlanoNaTransacao,
+  listarPmocsSemAssinatura,
   obterPmoc,
   type PmocCompleto,
   type PmocDeps,

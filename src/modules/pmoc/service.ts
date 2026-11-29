@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { estadoDoContrato } from "@/lib/estado-contrato";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
+import { type FiltrosDoPainel, type GrupoDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
 import { consumirLimiteNaTransacao } from "@/modules/acesso";
 import { gravarArquivoGeradoNaTransacao, lerArquivoNaTransacao } from "@/modules/arquivos";
 import { can } from "@/modules/autorizacao";
@@ -1135,4 +1136,14 @@ export async function verificarDocumento(
       },
     };
   });
+}
+
+/** TL-100 grupo "PMOCs sem assinatura do cliente" (RN-112). Só ADM. */
+export async function listarPmocsSemAssinatura(
+  ctx: RequestContext,
+  f: FiltrosDoPainel,
+  deps: PmocDeps,
+): Promise<GrupoDoPainel<repo.PmocSemAssinatura>> {
+  if (ctx.role !== "ADM" || !can(ctx, "pmoc.ler")) return { total: 0, linhas: [] };
+  return deps.db.withTransaction(ctx, (tx) => repo.pmocsSemAssinatura(tx, f, LINHAS_POR_GRUPO));
 }

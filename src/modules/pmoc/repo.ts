@@ -675,3 +675,42 @@ export async function notificarClientes(tx: Tx, p: Pmoc, versao: number): Promis
   // RETURNING passaria pela política de leitura. O total vem do próprio comando.
   return (r as unknown as { count: number }).count;
 }
+
+export interface PmocSemAssinatura {
+  pmocId: string;
+  clienteNome: string;
+  localNome: string;
+  versao: number;
+  /** `issued_at` da versão atual, ISO. */
+  emitidoEm: string;
+}
+
+/** TL-100 grupo "PMOCs sem assinatura do cliente" (RN-112): PMOC `EMITIDO`, com a versão atual. */
+export async function pmocsSemAssinatura(
+  tx: Tx,
+  f: { clienteId: string | null; localId: string | null },
+  limite: number,
+): Promise<{ total: number; linhas: PmocSemAssinatura[] }> {
+  const conds = [sql`p.status = 'EMITIDO' AND p.deleted_at IS NULL AND pv.is_current`];
+  if (f.clienteId) conds.push(sql`s.client_id = ${f.clienteId}`);
+  if (f.localId) conds.push(sql`s.id = ${f.localId}`);
+  const where = sql.join(conds, sql` AND `);
+  const de = sql`FROM pmoc p
+    JOIN pmoc_version pv ON pv.pmoc_id = p.id
+    JOIN contract k ON k.id = p.contract_id
+    JOIN site s ON s.id = k.site_id
+    JOIN client c ON c.id = s.client_id`;
+  const total = (
+    (await tx.execute(sql`SELECT count(*)::int AS n ${de} WHERE ${where}`))[0] as { n: number }
+  ).n;
+  const r = (await tx.execute(sql`SELECT p.id AS "pmocId",
+      coalesce(c.trade_name, c.legal_name) AS "clienteNome", s.name AS "localNome",
+      pv.version_number AS versao, pv.issued_at AS "emitidoEm"
+    ${de} WHERE ${where}
+    ORDER BY pv.issued_at, p.id
+    LIMIT ${limite}`)) as unknown as (PmocSemAssinatura & { emitidoEm: Date | string })[];
+  return {
+    total,
+    linhas: r.map((x) => ({ ...x, emitidoEm: new Date(x.emitidoEm).toISOString() })),
+  };
+}

@@ -29,8 +29,11 @@ export {
   textoDePendencias,
 } from "./domain/pendencias";
 export {
+  type CronogramaDeps,
   gravarRecalculoNaTransacao,
+  listarPendenciasDoPainel,
   marcarPendentesNaTransacao,
   type OcorrenciaGravada,
   ocorrenciasDoPmocNaTransacao,
+  type PendenciaNoPainel,
 } from "./service";

@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "drizzle-orm";
+import type { FiltrosDoPainel } from "@/lib/painel";
 import type { Tx } from "@/server/db";
 import { restricaoViolada } from "@/server/db/errors";
 import type { OcorrenciaExistente, Recalculo } from "./domain/cronograma";
@@ -135,4 +136,58 @@ export async function notificarPendencias(tx: Tx, grupos: GrupoDePendencias[]): 
     }
   }
   return criadas;
+}
+
+export interface PendenciaNoPainel {
+  ocorrenciaId: string;
+  clienteNome: string;
+  localId: string;
+  localNome: string;
+  tag: string;
+  atividade: string;
+  /** `reference_month` (`YYYY-MM-DD`). */
+  mes: string;
+  pendenteDesde: string;
+  /** Visita ativa em que ela está (TL-131 "Incluir pendências" / lançamento), se houver. */
+  visitaId: string | null;
+}
+
+/**
+ * TL-100 grupo "Ocorrências pendentes" (RN-108; RN-117): período pelo mês previsto; técnico, pela
+ * visita ativa em que ela está.
+ */
+export async function pendenciasDoPainel(
+  tx: Tx,
+  f: FiltrosDoPainel,
+  limite: number,
+): Promise<{ total: number; linhas: PendenciaNoPainel[] }> {
+  const conds = [sql`o.status = 'PENDENTE'`];
+  if (f.clienteId) conds.push(sql`s.client_id = ${f.clienteId}`);
+  if (f.localId) conds.push(sql`s.id = ${f.localId}`);
+  if (f.tecnicoId) conds.push(sql`v.technician_user_id = ${f.tecnicoId}`);
+  if (f.de) conds.push(sql`o.reference_month >= date_trunc('month', ${f.de}::date)`);
+  if (f.ate) conds.push(sql`o.reference_month <= ${f.ate}::date`);
+  const where = sql.join(conds, sql` AND `);
+  const de = sql`FROM occurrence o
+    JOIN pmoc p ON p.id = o.pmoc_id
+    JOIN contract k ON k.id = p.contract_id
+    JOIN site s ON s.id = k.site_id
+    JOIN client c ON c.id = s.client_id
+    JOIN equipment e ON e.id = o.equipment_id
+    JOIN pmoc_activity a ON a.id = o.pmoc_activity_id
+    LEFT JOIN visit_occurrence vo ON vo.occurrence_id = o.id AND vo.removed_at IS NULL
+    LEFT JOIN visit v ON v.id = vo.visit_id`;
+  const total = (
+    (await tx.execute(sql`SELECT count(*)::int AS n ${de} WHERE ${where}`))[0] as {
+      n: number;
+    }
+  ).n;
+  const linhas = (await tx.execute(sql`SELECT o.id AS "ocorrenciaId",
+      coalesce(c.trade_name, c.legal_name) AS "clienteNome", s.id AS "localId", s.name AS "localNome",
+      e.tag, a.title AS atividade, to_char(o.reference_month, 'YYYY-MM-DD') AS mes,
+      to_char(o.pending_since, 'YYYY-MM-DD') AS "pendenteDesde", v.id AS "visitaId"
+    ${de} WHERE ${where}
+    ORDER BY o.pending_since, o.reference_month, lower(s.name), e.tag, a.display_order
+    LIMIT ${limite}`)) as unknown as PendenciaNoPainel[];
+  return { total, linhas };
 }

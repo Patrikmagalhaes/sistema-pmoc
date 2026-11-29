@@ -1,5 +1,6 @@
 import "server-only";
 import { normalizarCnpj } from "@/lib/cnpj";
+import { type FiltrosDoPainel, type GrupoDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
 import { can } from "@/modules/autorizacao";
 import { tornarHistoricoNaTransacao } from "@/modules/pmoc";
 import type { RequestContext } from "@/server/context";
@@ -534,4 +535,33 @@ export async function atualizarEstadosDosContratosNaTransacao(
     if (m.para === "ENCERRADO" && (await tornarHistoricoNaTransacao(tx, m.id))) pmocsHistoricos++;
   }
   return { alterados: mudancas.length, pmocsHistoricos };
+}
+
+/** RN-113: contrato vigente que vence em até N dias aparece no painel. N = 30 [A VALIDAR]. */
+export const DIAS_CONTRATO_A_VENCER = 30;
+
+/** TL-100 grupo "Contratos a vencer em até 30 dias" (RN-113). Só ADM. */
+export async function listarContratosAVencer(
+  ctx: RequestContext,
+  f: FiltrosDoPainel,
+  deps: ClientesDeps,
+  agora = new Date(),
+): Promise<GrupoDoPainel<repo.ContratoAVencer>> {
+  if (!can(ctx, "cadastro.escrever")) return { total: 0, linhas: [] };
+  const hoje = hojeEmSaoPaulo(agora);
+  const [a, m, d] = hoje.split("-").map(Number) as [number, number, number];
+  const ate = new Date(Date.UTC(a, m - 1, d + DIAS_CONTRATO_A_VENCER)).toISOString().slice(0, 10);
+  return deps.db.withTransaction(ctx, (tx) =>
+    repo.contratosAVencer(tx, f, hoje, ate, LINHAS_POR_GRUPO),
+  );
+}
+
+/** Filtro "Local" do TL-100 (RN-117), dependente do cliente. Só ADM. */
+export async function listarLocaisDoCliente(
+  ctx: RequestContext,
+  clienteId: string,
+  deps: ClientesDeps,
+): Promise<{ id: string; codigo: string; nome: string }[]> {
+  if (!can(ctx, "cadastro.escrever") || !ehUuid(clienteId)) return [];
+  return deps.db.withTransaction(ctx, (tx) => repo.locaisDoCliente(tx, clienteId));
 }
