@@ -1,0 +1,50 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { hojeEmSaoPaulo } from "@/lib/hoje";
+import { processamentoDiario } from "@/modules/jobs";
+import { systemContext } from "../context";
+import type { Database } from "../db";
+import type { Env } from "../env";
+import { enfileirar, FILAS, type Fila, type HandlerDeJob } from "./fila";
+
+export { recusaCron } from "./cron";
+export {
+  APP_NAME_FILA,
+  enfileirar,
+  FILAS,
+  type Fila,
+  type HandlerDeJob,
+  PRAZO_FILA_MS,
+  processarFila,
+  type ResultadoFila,
+  SCHEMA_FILA,
+} from "./fila";
+
+/** 05 §3.9 (S-03): o pg-boss usa a conexão direta; sem ela (desenvolvimento), a mesma do app. */
+export const urlDaFila = (env: Pick<Env, "DATABASE_DIRECT_URL" | "DATABASE_URL">) =>
+  env.DATABASE_DIRECT_URL ?? env.DATABASE_URL;
+
+/**
+ * Cron diário (J-01, 00:05 de São Paulo): enfileira o processamento do dia. A `singletonKey` com a
+ * data, numa fila `exclusive`, faz o cron repetido no mesmo dia não duplicar (S-03).
+ */
+export function agendarProcessamentoDiario(
+  url: string,
+  agora = new Date(),
+): Promise<string | null> {
+  const hoje = hojeEmSaoPaulo(agora);
+  return enfileirar(url, FILAS.DIARIO, { hoje }, { singletonKey: `diario:${hoje}` });
+}
+
+/** O que cada fila executa (J-07). Cada job roda com o contexto `SISTEMA` (05 §4.2, item 6). */
+export function handlersDaFila(db: Database): Record<Fila, HandlerDeJob> {
+  return {
+    [FILAS.DIARIO]: async (job) => {
+      await processamentoDiario(
+        systemContext(randomUUID(), "Processamento diário (FL-18)"),
+        { db },
+        { hoje: String(job.data.hoje), tentativa: job.retryCount + 1 },
+      );
+    },
+  };
+}

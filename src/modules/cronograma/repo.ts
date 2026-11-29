@@ -1,7 +1,14 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/server/db";
+import { restricaoViolada } from "@/server/db/errors";
 import type { OcorrenciaExistente, Recalculo } from "./domain/cronograma";
+import {
+  chaveDePendencias,
+  type GrupoDePendencias,
+  TITULO_PENDENCIAS,
+  textoDePendencias,
+} from "./domain/pendencias";
 
 /** MOD-03: único arquivo do módulo `cronograma` que fala com o banco. Sempre dentro de `withTransaction`. */
 
@@ -74,4 +81,58 @@ export async function gravarRecalculo(
     sairam.push(...(x as unknown as { id: string }[]).map((o) => o.id));
   }
   return { entraram, sairam };
+}
+
+/**
+ * RN-029 (J-01, FL-18 passo 1): `PREVISTA` vencida (`due_date < hoje`) → `PENDENTE` desde hoje. Usa
+ * `due_date < hoje`, não "ontem": a reexecução depois de uma falha alcança os dias atrasados (E-18.1).
+ * Uma ocorrência `PREVISTA` não tem registro finalizado (finalizar já a leva a `OK`/`NOK`, RN-086).
+ * Devolve as que mudaram, agrupadas por local e mês de referência (RN-106).
+ */
+export async function marcarPendentes(tx: Tx, hoje: string): Promise<GrupoDePendencias[]> {
+  const r = await tx.execute(sql`WITH mudou AS (
+      UPDATE occurrence SET status = 'PENDENTE', pending_since = ${hoje}::date
+      WHERE status = 'PREVISTA' AND due_date < ${hoje}::date
+      RETURNING pmoc_id, reference_month)
+    SELECT s.id AS "localId", s.name AS "localNome",
+      to_char(m.reference_month, 'YYYY-MM') AS mes, count(*)::int AS quantidade
+    FROM mudou m
+    JOIN pmoc p ON p.id = m.pmoc_id
+    JOIN contract k ON k.id = p.contract_id
+    JOIN site s ON s.id = k.site_id
+    GROUP BY s.id, s.name, m.reference_month
+    ORDER BY s.name, m.reference_month`);
+  return r as unknown as GrupoDePendencias[];
+}
+
+/**
+ * RN-106 (FL-18 passo 2): uma notificação `OCORRENCIAS_PENDENTES` por local e mês para cada ADM
+ * `ATIVO` (RN-141). O `UNIQUE (recipient_user_id, event_type, dedupe_key)` impede repetir no
+ * reprocessamento (E-18.2). Devolve quantas foram criadas.
+ */
+export async function notificarPendencias(tx: Tx, grupos: GrupoDePendencias[]): Promise<number> {
+  if (grupos.length === 0) return 0;
+  const adms = (await tx.execute(sql`SELECT id FROM app_user
+    WHERE role = 'ADM' AND status = 'ATIVO'`)) as unknown as { id: string }[];
+  let criadas = 0;
+  for (const g of grupos) {
+    const payload = JSON.stringify({ mes: g.mes, quantidade: g.quantidade });
+    for (const adm of adms) {
+      // Cada uma num savepoint: a repetida (E-18.2) viola o índice único e só ela é desfeita. Não dá
+      // para usar `ON CONFLICT` nem `NOT EXISTS`: a RLS de `notification` só deixa o destinatário
+      // enxergar a linha (05 §4.2), e o `ON CONFLICT` exige essa leitura. Sem RETURNING pelo mesmo motivo.
+      try {
+        await tx.transaction((sp) =>
+          sp.execute(sql`INSERT INTO notification (recipient_user_id, event_type, title, body,
+            entity_type, entity_id, payload, dedupe_key)
+          VALUES (${adm.id}, 'OCORRENCIAS_PENDENTES', ${TITULO_PENDENCIAS}, ${textoDePendencias(g)},
+            'site', ${g.localId}, ${payload}::jsonb, ${chaveDePendencias(g.localId, g.mes)})`),
+        );
+        criadas++;
+      } catch (e) {
+        if (restricaoViolada(e) !== "notification_dedupe_uq") throw e;
+      }
+    }
+  }
+  return criadas;
 }

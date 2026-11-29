@@ -1,0 +1,59 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import type { Tx } from "@/server/db";
+
+/** MOD-03: único arquivo do módulo `jobs` que fala com o banco. Sempre dentro de `withTransaction`. */
+
+export type SituacaoJob = "EM_EXECUCAO" | "SUCESSO" | "FALHA";
+
+/** OBS-10: abre a linha de `job_run` numa transação própria (sobrevive à falha do job). */
+export async function iniciarExecucao(tx: Tx, nome: string, tentativa: number): Promise<string> {
+  const [r] = (await tx.execute(sql`INSERT INTO job_run (job_name, status, attempt)
+    VALUES (${nome}, 'EM_EXECUCAO', ${tentativa}) RETURNING id`)) as unknown as { id: string }[];
+  if (!r) throw new Error("job_run não gravado");
+  return r.id;
+}
+
+export async function finalizarExecucao(
+  tx: Tx,
+  id: string,
+  fim: { status: Exclude<SituacaoJob, "EM_EXECUCAO">; itens: number | null; erro: string | null },
+): Promise<void> {
+  await tx.execute(sql`UPDATE job_run SET status = ${fim.status}, finished_at = clock_timestamp(),
+      duration_ms = (extract(epoch FROM clock_timestamp() - started_at) * 1000)::int,
+      items_processed = ${fim.itens}, error_code = ${fim.erro}
+    WHERE id = ${id}`);
+}
+
+export interface Execucao {
+  nome: string;
+  status: SituacaoJob;
+  tentativa: number;
+  itens: number | null;
+  erro: string | null;
+}
+
+/** Últimas execuções de um job (testes e, depois, a tela de saúde do sistema). */
+export async function ultimasExecucoes(tx: Tx, nome: string, limite: number): Promise<Execucao[]> {
+  return (await tx.execute(sql`SELECT job_name AS nome, status, attempt AS tentativa,
+      items_processed AS itens, error_code AS erro
+    FROM job_run WHERE job_name = ${nome} ORDER BY started_at DESC LIMIT ${limite}`)) as unknown as Execucao[];
+}
+
+/** OBS-10: execução já terminada, registrada de uma vez (J-07, que só grava quando fez algo). */
+export async function registrarConcluida(
+  tx: Tx,
+  e: {
+    nome: string;
+    iniciadoEm: Date;
+    status: Exclude<SituacaoJob, "EM_EXECUCAO">;
+    itens: number;
+    erro: string | null;
+  },
+): Promise<void> {
+  await tx.execute(sql`INSERT INTO job_run (job_name, started_at, finished_at, status, attempt,
+      error_code, duration_ms, items_processed)
+    VALUES (${e.nome}, ${e.iniciadoEm.toISOString()}::timestamptz, clock_timestamp(), ${e.status}, 1,
+      ${e.erro}, (extract(epoch FROM clock_timestamp() - ${e.iniciadoEm.toISOString()}::timestamptz) * 1000)::int,
+      ${e.itens})`);
+}

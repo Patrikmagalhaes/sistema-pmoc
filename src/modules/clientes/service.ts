@@ -518,3 +518,20 @@ export async function excluirContrato(
     return { localId: c.localId };
   });
 }
+
+/**
+ * J-02 (FL-18 passo 3; RN-142): recalcula `contract.status` pelas datas. Contrato que chega a
+ * `ENCERRADO` leva o PMOC vivo para `HISTORICO` (RN-014). Sem conferência de permissão: quem chama (o
+ * processamento diário, como `SISTEMA`) já conferiu e abriu a transação.
+ */
+export async function atualizarEstadosDosContratosNaTransacao(
+  tx: Tx,
+  hoje: string,
+): Promise<{ alterados: number; pmocsHistoricos: number }> {
+  const mudancas = await repo.atualizarEstadosDosContratos(tx, hoje);
+  let pmocsHistoricos = 0;
+  for (const m of mudancas) {
+    if (m.para === "ENCERRADO" && (await tornarHistoricoNaTransacao(tx, m.id))) pmocsHistoricos++;
+  }
+  return { alterados: mudancas.length, pmocsHistoricos };
+}

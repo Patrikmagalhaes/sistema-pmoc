@@ -20,6 +20,13 @@ const schema = z.object({
   CERT_ENCRYPTION_KEY: z.string().optional(),
   /** Pasta do armazenamento local de arquivos em desenvolvimento (fora do git; 05 §3.7). */
   STORAGE_DEV_DIR: z.string().optional(),
+  /**
+   * 05 §3.9 (S-03): papel app_rw pela conexão **direta** do Supabase (ou pooler em modo sessão), para
+   * o pg-boss; o pooler em modo transação não serve. Sem ela, usa `DATABASE_URL` (desenvolvimento).
+   */
+  DATABASE_DIRECT_URL: z.url().optional(),
+  /** SEG-29b: `Authorization: Bearer` das rotas `/api/cron/*` (a Vercel envia sozinha). Sem ele, 503. */
+  CRON_SECRET: z.string().min(32).optional(),
 });
 
 export type Env = z.infer<typeof schema>;

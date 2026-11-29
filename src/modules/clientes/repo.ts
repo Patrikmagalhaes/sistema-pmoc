@@ -452,3 +452,30 @@ export async function excluirContrato(
     WHERE id = ${id} AND row_version = ${rowVersion} AND deleted_at IS NULL RETURNING id`);
   return r.length === 1;
 }
+
+export interface MudancaDeEstado {
+  id: string;
+  de: EstadoContratoDb;
+  para: EstadoContratoDb;
+}
+
+/**
+ * RN-142 (J-02, FL-18 passo 3): grava o estado derivado das datas em todo contrato vivo que não está
+ * `CANCELADO` (RN-144 prevalece). Mesma regra de `estadoPorDatas`, em SQL para ser um único comando.
+ */
+export async function atualizarEstadosDosContratos(
+  tx: Tx,
+  hoje: string,
+): Promise<MudancaDeEstado[]> {
+  return (await tx.execute(sql`WITH alvo AS (
+      SELECT id, status AS de,
+        CASE WHEN ${hoje}::date < start_date THEN 'A_INICIAR'
+             WHEN ${hoje}::date > end_date THEN 'ENCERRADO'
+             ELSE 'VIGENTE' END AS para
+      FROM contract
+      WHERE deleted_at IS NULL AND status <> 'CANCELADO'
+      FOR UPDATE)
+    UPDATE contract c SET status = alvo.para FROM alvo
+    WHERE c.id = alvo.id AND alvo.de <> alvo.para
+    RETURNING c.id, alvo.de, alvo.para`)) as unknown as MudancaDeEstado[];
+}

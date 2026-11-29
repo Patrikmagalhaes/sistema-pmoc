@@ -20,6 +20,7 @@ export type {
 export {
   atualizarCliente,
   atualizarContrato,
+  atualizarEstadosDosContratosNaTransacao,
   atualizarLocal,
   CLIENTES_POR_PAGINA,
   type ClienteCompleto,

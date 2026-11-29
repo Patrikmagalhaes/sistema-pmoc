@@ -311,14 +311,21 @@ Ver §3.10.
 |---|---|---|---|
 | J-01 | Processamento diário: `PREVISTA` → `PENDENTE`, notificação agrupada | 00:05 `America/Sao_Paulo` = **03:05 UTC** (cron da Vercel é em UTC) | RN-029, RN-106 |
 | J-02 | Estados de contrato (`A_INICIAR` → `VIGENTE` → `ENCERRADO`) | Junto do J-01 | RN-142 |
-| J-03 | Vencimento do certificado do RT (`A_VENCER`, `VENCIDO`) | Junto do J-01 | RN-114 |
+| J-03 | Vencimento do certificado do RT (`A_VENCER`, `VENCIDO`) | **Sem passo próprio** (Etapa 5): o estado é calculado na leitura, sem coluna (RN-153, decisão C9); o painel mostra (RN-114), como no J-04 | RN-114 |
 | J-04 | Itens do painel com prazo (relatório parado há N dias, contrato a vencer) | Calculado na consulta do painel; não precisa de job | RN-111, RN-113 |
 | J-05 | ~~Geração de PDF via fila~~ **Não vale no MVP (A2 a):** PMOC e relatório são gerados de forma síncrona. Ficha atualizada e PDF com evidências de assinatura: execução síncrona; limite de tempo conferido no S-01 (AF-11) | Sob demanda | RF-12, RF-25, RN-125, RN-131 |
 | J-06 | Limpeza de `idempotency_key` expirados | Diário | DM-22. É limpeza de dado temporário; precisa de política aprovada (RN-191); suspenso até lá. `password_reset_token` não existe mais: os tokens ficam em `auth_verification` e a biblioteca cuida deles (AF-04) |
-| J-07 | Processador da fila | Cron **a cada minuto**: encerra assim que a fila estiver vazia; com jobs, executa até 700 s e encerra (06 FIN-08; AF-20) | — |
+| J-07 | Processador da fila | Cron **a cada minuto**: encerra assim que a fila estiver vazia; com jobs, executa até 700 s e encerra (06 FIN-08; AF-20). Grava em `job_run` só a chamada que processou algum job ou falhou: a de fila vazia seriam 1.440 linhas por dia sem informação (e não há expurgo, A8) | — |
 | J-08 | Backup externo (banco + Storage) | Diário, fora da Vercel (GitHub Actions) | RNF-13, §7.5 |
 
 **Geração de OS (visitas):** **não** é job. As visitas são criadas na mesma transação da emissão do PMOC (D-04 a, RN-060). Assim nunca existe PMOC emitido sem visitas.
+
+**Como ficou (Etapa 5, desenho do S-03):**
+- `vercel.json`: `GET /api/cron/diario` às `5 3 * * *` e `GET /api/cron/fila` a cada minuto, ambas com `CRON_SECRET` (SEG-29b). O cron diário só **enfileira** o processamento do dia (fila `diario`, `singletonKey` `diario:{data}`, política `exclusive`); o J-07 o executa no minuto seguinte, com as novas tentativas da fila.
+- Esquema `pgboss` e filas criados por migração (`db/migrations/0017_fila.sql`, gerada com `getConstructionPlans`); a aplicação liga o pg-boss com `migrate: false`. Atualizar o pg-boss = nova migração com `getMigrationPlans`.
+- O pg-boss usa `DATABASE_DIRECT_URL` (conexão direta do Supabase, papel `app_rw`); sem ela, `DATABASE_URL` (desenvolvimento).
+- O processamento diário (`src/modules/jobs`) roda J-01 e J-02 em transações separadas e independentes, cada um com sua linha em `job_run` (OBS-10). Só o contexto `SISTEMA` executa (os jobs não têm ação na matriz de permissões).
+- A notificação agrupada (RN-106) é inserida uma a uma em savepoint: a RLS de `notification` não deixa o `SISTEMA` ler a linha, então nem `ON CONFLICT` nem `NOT EXISTS` servem; a repetida viola `notification_dedupe_uq` e só ela é desfeita (E-18.2).
 
 **Regras da fila:**
 - Todo job é idempotente (rodar duas vezes não duplica nada) e tem `singletonKey` quando faz sentido (ex.: `visit_report:{visit_report_version_id}`).

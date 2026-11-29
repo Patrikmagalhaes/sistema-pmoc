@@ -276,6 +276,17 @@ const ROTAS: Record<string, Caso> = {
     arquivo: "tests/integration/empresa.test.ts",
     teste: "a URL de envio é de uso único, com prazo, tipo e tamanho (armazenamento local)",
   },
+  // Cron (SEG-29b): sem sessão; o CRON_SECRET é a autorização e os jobs só rodam como SISTEMA
+  "cron/diario": {
+    tipo: "SEM_SESSAO",
+    arquivo: "src/server/jobs/cron.test.ts",
+    teste: "sem cabeçalho, com segredo errado ou sem o prefixo Bearer: 401",
+  },
+  "cron/fila": {
+    tipo: "SEM_SESSAO",
+    arquivo: "tests/integration/jobs.test.ts",
+    teste: "só o SISTEMA executa; ADM, TECNICO e CLIENTE recebem SEM_PERMISSAO",
+  },
   // Better Auth (AF-04): login, senha e segundo fator, cobertos pelo S-04 e pelos testes de acesso
   "auth/[...all]": {
     tipo: "SEM_SESSAO",
