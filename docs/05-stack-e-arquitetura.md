@@ -148,7 +148,7 @@ Versões = última estável publicada no npm em 17/10/2026. **Fixar versão exat
 
 | Camada | Escolha | Versão | Alternativa descartada | Motivo do descarte |
 |---|---|---|---|---|
-| Framework | Next.js (App Router) | 16.4.2 | Remix/React Router, SPA + API separada (NestJS) | Dois projetos para uma pessoa manter; Next já cobre web, portal e PWA |
+| Framework | Next.js (App Router) | 16.4.6 | Remix/React Router, SPA + API separada (NestJS) | Dois projetos para uma pessoa manter; Next já cobre web, portal e PWA |
 | UI | React | 19.3.1 | — | Vem com o Next.js |
 | Linguagem | TypeScript | 7.0.2 | TypeScript 6 | TS 7 é suportado pelo `next build` desde 16.3; manter `@typescript/typescript6` só se uma ferramenta usar a API do compilador |
 | Mutações web | Server Actions (+ `next-safe-action` 8.7.3) | — | API REST para tudo | Mais código para telas internas sem ganho |

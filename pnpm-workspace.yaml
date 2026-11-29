@@ -1,5 +1,6 @@
 # SEG-81: scripts de instalação bloqueados por padrão; liberar só os necessários.
 allowBuilds:
+  '@embedded-postgres/linux-x64': true # runner do CI (ubuntu)
   '@embedded-postgres/windows-x64': true
   cpu-features: false
   esbuild: true
