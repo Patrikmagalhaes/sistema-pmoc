@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarDays, Plus, Search } from "lucide-react";
+import { AlertTriangle, CalendarDays, List, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -8,18 +8,22 @@ import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { FilterBar, urlCom } from "@/components/ui/filter-bar";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { dataBr, mesDeReferencia } from "@/lib/agenda";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
 import { listarClientesParaSelecao } from "@/modules/clientes";
 import {
   type EstadoVisita,
   listarAgenda,
+  listarAgendaDoMes,
   listarLocaisParaAvulsa,
   listarTecnicosAtivos,
+  VISITAS_NO_CALENDARIO,
 } from "@/modules/visitas";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
 import { AgendarVisita } from "../visitas/agendar";
+import { Calendario } from "./calendario";
 
 export const metadata = { title: "Agenda – Sistema PMOC" };
 
@@ -39,8 +43,8 @@ const ESTADOS: { valor: EstadoVisita; rotulo: string }[] = [
 
 /**
  * TL-130 – Agenda (ADM; FL-10; RF-18.7). Template T-LIST (doc 08 §4.3): filtros do doc 04 na URL,
- * lista paginada e o atalho "Agendar" na linha `A_AGENDAR` (FE-H7.4). Calendário e visita avulsa
- * entram nas próximas entregas da Etapa 5.
+ * lista paginada com o atalho "Agendar" na linha `A_AGENDAR` (FE-H7.4), ou o calendário mensal
+ * (DFT-18), e "Nova visita avulsa" (RN-063).
  */
 export default async function AgendaPage({ searchParams }: { searchParams: Promise<SP> }) {
   const s = await exigirArea(["ADM"]);
@@ -58,15 +62,23 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
     mes: um(sp.mes),
     soAtrasadas: sp.atrasadas === "1",
   };
-  const [r, tecnicos, clientes, locaisAvulsa] = await Promise.all([
+  // DFT-18: visão Calendário (mensal, filtrável por técnico); a lista é o padrão.
+  const calendario = sp.visao === "calendario";
+  const [r, tecnicos, clientes, locaisAvulsa, doMes] = await Promise.all([
     listarAgenda(s.ctx, { ...f, pagina: um(sp.pagina) }, deps, agora),
     listarTecnicosAtivos(s.ctx, deps),
     listarClientesParaSelecao(s.ctx, deps),
     listarLocaisParaAvulsa(s.ctx, deps),
+    calendario ? listarAgendaDoMes(s.ctx, f, um(sp.cal) ?? hoje.slice(0, 7), deps, agora) : null,
   ]);
 
-  // Valores da URL para chips e paginação (UL-02).
+  // Valores da URL para chips e paginação (UL-02); a visão e o mês do calendário são mantidos.
+  const visao: Record<string, string | null> = {
+    visao: calendario ? "calendario" : null,
+    cal: doMes?.mes ?? null,
+  };
   const atuais: Record<string, string | null> = {
+    ...visao,
     tecnico: f.tecnicoId,
     cliente: f.clienteId,
     local: f.localId,
@@ -141,7 +153,11 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
       <FilterBar
         limparHref={BASE}
         chips={chips}
-        ocultos={f.localId ? { local: f.localId } : undefined}
+        ocultos={Object.fromEntries(
+          Object.entries({ ...visao, local: f.localId }).filter(
+            (x): x is [string, string] => x[1] !== null,
+          ),
+        )}
       >
         <fieldset className="flex flex-col gap-1">
           <legend className="text-body-strong text-text-label">Estado</legend>
@@ -189,114 +205,153 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
         <Checkbox name="atrasadas" value="1" defaultChecked={f.soAtrasadas} label="Só atrasadas" />
       </FilterBar>
 
-      <DataTable
-        rotulo="Visitas"
-        linhas={r.linhas}
-        chave={(l) => l.id}
-        href={(l) => `/adm/visitas/${l.id}`}
-        colunas={[
+      {/* Doc 08 TL-130: abaixo de 768 px só a lista; o calendário some. */}
+      <SegmentedControl
+        rotulo="Visão"
+        className="max-md:hidden"
+        ativa={calendario ? "calendario" : "lista"}
+        opcoes={[
           {
-            titulo: "Data e horário",
-            numerico: true,
-            celula: (l) =>
-              l.data ? (
-                <span className="inline-flex items-center gap-1">
-                  {dataBr(l.data)}
-                  {l.horario && ` ${l.horario}`}
-                  {l.foraDoMes && (
-                    <AlertTriangle
-                      size={16}
-                      className="text-warning-solid"
-                      aria-label="Fora do mês de referência"
-                    />
-                  )}
-                </span>
-              ) : (
-                "Sem data"
-              ),
+            id: "lista",
+            rotulo: "Lista",
+            icone: <List size={16} aria-hidden="true" />,
+            href: comEstados(urlCom(BASE, atuais, { visao: null, cal: null }), f.estados),
           },
           {
-            titulo: "Local",
-            celula: (l) => (
-              <>
-                <span className="font-mono">{l.localCodigo}</span> – {l.localNome}
-              </>
+            id: "calendario",
+            rotulo: "Calendário",
+            icone: <CalendarDays size={16} aria-hidden="true" />,
+            href: comEstados(
+              urlCom(BASE, atuais, { visao: "calendario", pagina: null }),
+              f.estados,
             ),
           },
-          { titulo: "Cliente", celula: (l) => l.clienteNome, ocultarNoCelular: true },
-          {
-            titulo: "Mês de referência",
-            celula: (l) => mesDeReferencia(l.referencia),
-            numerico: true,
-          },
-          { titulo: "Técnico", celula: (l) => l.tecnicoNome ?? "—" },
-          {
-            titulo: "Equipamentos",
-            celula: (l) => l.equipamentos,
-            numerico: true,
-            ocultarNoCelular: true,
-          },
         ]}
-        estado={{
-          titulo: "Estado",
-          celula: (l) => (
-            <span className="inline-flex flex-wrap gap-1">
-              <StatusBadge tipo="visita" valor={l.estado} />
-              {l.atrasada && <StatusBadge tipo="visitaAtrasada" valor="ATRASADA" />}
-            </span>
-          ),
-        }}
-        acao={{
-          titulo: "Ação",
-          celula: (l) =>
-            l.estado === "A_AGENDAR" ? (
-              <AgendarVisita
-                visita={{
-                  id: l.id,
-                  rowVersion: l.rowVersion,
-                  estado: "A_AGENDAR",
-                  referencia: l.referencia,
-                  data: l.data,
-                  horario: l.horario,
-                  tecnicoId: l.tecnicoId,
-                }}
-                tecnicos={tecnicos}
-                hoje={hoje}
-                variant="tertiary"
-                tamanho="sm"
-              />
-            ) : null,
-        }}
-        vazio={
-          filtrando ? (
-            <EmptyState
-              icone={Search}
-              titulo="Nenhum resultado para os filtros."
-              acao={
-                <Link href={BASE} className={buttonClasses({ variant: "secondary" })}>
-                  Limpar filtros
-                </Link>
-              }
-            />
-          ) : (
-            <EmptyState
-              icone={CalendarDays}
-              titulo="Nenhuma visita."
-              descricao="As visitas aparecem depois que um PMOC é emitido."
-            />
-          )
-        }
-        rodape={
-          r.total > 0 && (
-            <Pagination
-              pagina={r.pagina}
-              porPagina={r.porPagina}
-              total={r.total}
-              url={(p) => comEstados(urlCom(BASE, atuais, { pagina: String(p) }), f.estados)}
-            />
-          )
-        }
       />
+
+      {doMes && (
+        <div className="max-md:hidden">
+          <Calendario
+            mes={doMes.mes}
+            hoje={hoje}
+            linhas={doMes.linhas}
+            total={doMes.total}
+            limite={VISITAS_NO_CALENDARIO}
+            url={(mudar) => comEstados(urlCom(BASE, atuais, mudar), f.estados)}
+          />
+        </div>
+      )}
+
+      <div className={calendario ? "md:hidden" : undefined}>
+        <DataTable
+          rotulo="Visitas"
+          linhas={r.linhas}
+          chave={(l) => l.id}
+          href={(l) => `/adm/visitas/${l.id}`}
+          colunas={[
+            {
+              titulo: "Data e horário",
+              numerico: true,
+              celula: (l) =>
+                l.data ? (
+                  <span className="inline-flex items-center gap-1">
+                    {dataBr(l.data)}
+                    {l.horario && ` ${l.horario}`}
+                    {l.foraDoMes && (
+                      <AlertTriangle
+                        size={16}
+                        className="text-warning-solid"
+                        aria-label="Fora do mês de referência"
+                      />
+                    )}
+                  </span>
+                ) : (
+                  "Sem data"
+                ),
+            },
+            {
+              titulo: "Local",
+              celula: (l) => (
+                <>
+                  <span className="font-mono">{l.localCodigo}</span> – {l.localNome}
+                </>
+              ),
+            },
+            { titulo: "Cliente", celula: (l) => l.clienteNome, ocultarNoCelular: true },
+            {
+              titulo: "Mês de referência",
+              celula: (l) => mesDeReferencia(l.referencia),
+              numerico: true,
+            },
+            { titulo: "Técnico", celula: (l) => l.tecnicoNome ?? "—" },
+            {
+              titulo: "Equipamentos",
+              celula: (l) => l.equipamentos,
+              numerico: true,
+              ocultarNoCelular: true,
+            },
+          ]}
+          estado={{
+            titulo: "Estado",
+            celula: (l) => (
+              <span className="inline-flex flex-wrap gap-1">
+                <StatusBadge tipo="visita" valor={l.estado} />
+                {l.atrasada && <StatusBadge tipo="visitaAtrasada" valor="ATRASADA" />}
+              </span>
+            ),
+          }}
+          acao={{
+            titulo: "Ação",
+            celula: (l) =>
+              l.estado === "A_AGENDAR" ? (
+                <AgendarVisita
+                  visita={{
+                    id: l.id,
+                    rowVersion: l.rowVersion,
+                    estado: "A_AGENDAR",
+                    referencia: l.referencia,
+                    data: l.data,
+                    horario: l.horario,
+                    tecnicoId: l.tecnicoId,
+                  }}
+                  tecnicos={tecnicos}
+                  hoje={hoje}
+                  variant="tertiary"
+                  tamanho="sm"
+                />
+              ) : null,
+          }}
+          vazio={
+            filtrando ? (
+              <EmptyState
+                icone={Search}
+                titulo="Nenhum resultado para os filtros."
+                acao={
+                  <Link href={BASE} className={buttonClasses({ variant: "secondary" })}>
+                    Limpar filtros
+                  </Link>
+                }
+              />
+            ) : (
+              <EmptyState
+                icone={CalendarDays}
+                titulo="Nenhuma visita."
+                descricao="As visitas aparecem depois que um PMOC é emitido."
+              />
+            )
+          }
+          rodape={
+            r.total > 0 && (
+              <Pagination
+                pagina={r.pagina}
+                porPagina={r.porPagina}
+                total={r.total}
+                url={(p) => comEstados(urlCom(BASE, atuais, { pagina: String(p) }), f.estados)}
+              />
+            )
+          }
+        />
+      </div>
     </Page>
   );
 }

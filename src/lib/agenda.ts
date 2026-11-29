@@ -34,3 +34,44 @@ export function avisosDeAgenda(data: string, referencia: string, hoje: string): 
     noPassado: data < hoje ? "Data no passado." : null,
   };
 }
+
+/**
+ * Grade do calendário mensal da agenda (TL-130; DFT-18): semanas de domingo a sábado, com a data
+ * (`YYYY-MM-DD`) de cada dia do mês e `null` nos dias de fora. `mes` em `YYYY-MM`.
+ */
+export function semanasDoMes(mes: string): (string | null)[][] {
+  const [a, m] = mes.split("-").map(Number) as [number, number];
+  const primeiro = new Date(Date.UTC(a, m - 1, 1));
+  const dias = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  const celulas: (string | null)[] = Array.from({ length: primeiro.getUTCDay() }, () => null);
+  for (let d = 1; d <= dias; d++) celulas.push(`${mes}-${String(d).padStart(2, "0")}`);
+  while (celulas.length % 7 !== 0) celulas.push(null);
+  const semanas: (string | null)[][] = [];
+  for (let i = 0; i < celulas.length; i += 7) semanas.push(celulas.slice(i, i + 7));
+  return semanas;
+}
+
+/** `2026-11` ± n meses → `YYYY-MM`. */
+export function outroMes(mes: string, n: number): string {
+  const [a, m] = mes.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7);
+}
+
+const MESES = [
+  "janeiro",
+  "fevereiro",
+  "março",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+];
+
+/** `2026-11` → `novembro de 2026`. */
+export const nomeDoMes = (mes: string) =>
+  `${MESES[Number(mes.slice(5, 7)) - 1]} de ${mes.slice(0, 4)}`;

@@ -601,3 +601,50 @@ export async function listarOcorrenciasParaAvulsa(
     return p ? repo.ocorrenciasLivresDoMes(tx, p.pmocId, f.indice) : [];
   });
 }
+
+/** Teto de visitas no calendário de um mês (UI): acima disso, a tela pede para filtrar. */
+export const VISITAS_NO_CALENDARIO = 1000;
+
+/**
+ * TL-130 visão Calendário (RF-18.7; DFT-18: mensal, filtrável por técnico): as visitas agendadas no
+ * mês (`YYYY-MM`), com os mesmos filtros da lista exceto o período, que é o próprio mês.
+ */
+export async function listarAgendaDoMes(
+  ctx: RequestContext,
+  f: Omit<FiltrosBrutosDaAgenda, "de" | "ate" | "pagina">,
+  mes: string,
+  deps: VisitasDeps,
+  agora = new Date(),
+): Promise<{ linhas: LinhaDaAgendaNaTela[]; total: number; mes: string }> {
+  exigirGestao(ctx);
+  const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : hojeEmSaoPaulo(agora).slice(0, 7);
+  const [a, n] = m.split("-").map(Number) as [number, number];
+  const ultimo = new Date(Date.UTC(a, n, 0)).toISOString().slice(0, 10);
+  const hoje = hojeEmSaoPaulo(agora);
+  const r = await deps.db.withTransaction(ctx, (tx) =>
+    repo.listarAgenda(tx, {
+      estados: (f.estados ?? []).filter((e): e is EstadoVisita =>
+        ESTADOS.includes(e as EstadoVisita),
+      ),
+      tecnicoId: uuidOuNulo(f.tecnicoId),
+      clienteId: uuidOuNulo(f.clienteId),
+      localId: uuidOuNulo(f.localId),
+      de: `${m}-01`,
+      ate: ultimo,
+      mes: f.mes && /^\d{4}-(0[1-9]|1[0-2])$/.test(f.mes) ? f.mes : null,
+      soAtrasadas: f.soAtrasadas === true,
+      hoje,
+      pagina: 1,
+      porPagina: VISITAS_NO_CALENDARIO,
+    }),
+  );
+  return {
+    mes: m,
+    total: r.total,
+    linhas: r.linhas.map((l) => ({
+      ...l,
+      atrasada: visitaAtrasada(l.estado, l.data, l.inicio, hoje),
+      foraDoMes: l.data !== null && !noMesDeReferencia(l.data, l.referencia),
+    })),
+  };
+}

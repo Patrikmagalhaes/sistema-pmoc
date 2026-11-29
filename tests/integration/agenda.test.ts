@@ -10,6 +10,7 @@ import {
   dividirVisita,
   incluirPendencias,
   listarAgenda,
+  listarAgendaDoMes,
   listarLocaisParaAvulsa,
   listarOcorrenciasParaAvulsa,
   listarPendenciasParaIncluir,
@@ -362,6 +363,20 @@ describe("FL-10 cancelar (RN-070, RN-075)", () => {
       ),
     );
     expect(de2).toMatchObject({ codigo: "ESTADO", message: "A visita foi cancelada." });
+  });
+});
+
+describe("TL-130 calendário (DFT-18)", () => {
+  it("o mês traz só as visitas agendadas nele; filtra por técnico; mês inválido vira o atual", async () => {
+    const jan = await listarAgendaDoMes(admCtx(), {}, "2027-01", amb.deps, AGORA);
+    expect(jan.mes).toBe("2027-01");
+    expect(jan.linhas.length).toBeGreaterThan(0);
+    expect(jan.linhas.every((l) => l.data?.startsWith("2027-01-"))).toBe(true);
+    const doB = await listarAgendaDoMes(admCtx(), { tecnicoId: tecB }, "2027-01", amb.deps, AGORA);
+    expect(doB.linhas.every((l) => l.tecnicoId === tecB)).toBe(true);
+    expect((await listarAgendaDoMes(admCtx(), {}, "x", amb.deps, AGORA)).mes).toBe("2026-11");
+    const e = await erro(listarAgendaDoMes(comoTecnico(), {}, "2027-01", amb.deps));
+    expect(e?.codigo).toBe("SEM_PERMISSAO");
   });
 });
 

@@ -40,6 +40,7 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
   // PDF gerado e assinado de forma síncrona, e a agenda depois, com `next dev` compilando cada rota.
   test.setTimeout(420_000);
   let tecnico = "";
+  let diaAgendado = "";
   const demo = JSON.parse(readFileSync(E2E.demoFile, "utf8")) as DadosDeDemo;
   await entrarAtivandoSegundoFator(page);
 
@@ -114,6 +115,7 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
     // Data dentro do mês de referência da visita (sem o aviso RN-072).
     const mes = /(\d{2})\/(\d{4})/.exec((await linha.textContent()) ?? "");
     const data = `${mes?.[2]}-${mes?.[1]}-15`;
+    diaAgendado = data;
     await linha.getByRole("button", { name: "Agendar" }).click();
     const d = page.getByRole("dialog");
     await expect(d.getByRole("heading", { name: "Agendar visita" })).toBeVisible();
@@ -160,6 +162,15 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
       "href",
       new URL(original).pathname,
     );
+  });
+
+  await test.step("DFT-18: o calendário do mês mostra a visita agendada às 09:00", async () => {
+    await page.goto("/adm/agenda");
+    await page.getByRole("link", { name: "Calendário" }).click();
+    await expect(page).toHaveURL(/visao=calendario/);
+    await page.goto(`/adm/agenda?visao=calendario&cal=${diaAgendado.slice(0, 7)}`);
+    const cal = page.getByRole("region", { name: /^Calendário de / });
+    await expect(cal.getByRole("link", { name: /09:00/ })).toBeVisible();
   });
 
   await test.step("TL-100: o painel mostra o PMOC sem assinatura e as visitas a agendar (RF-28)", async () => {
