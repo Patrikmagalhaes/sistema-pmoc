@@ -77,6 +77,9 @@ import {
 import {
   agendarVisita,
   cancelarVisita,
+  criarVisitaAvulsa,
+  dividirVisita,
+  incluirPendencias,
   listarAgenda,
   obterVisita,
 } from "../../src/modules/visitas";
@@ -196,6 +199,15 @@ const ACTIONS: Record<string, Caso> = {
     ),
   ),
   "adm/visitas#cancelarVisitaAction": soAdm((c) => cancelarVisita(c, { id: S.visitBId, ...v }, d)),
+  "adm/visitas#dividirVisitaAction": soAdm((c) =>
+    dividirVisita(c, { id: S.visitBId, ...v, ocorrencias: [] }, d),
+  ),
+  "adm/visitas#incluirPendenciasAction": soAdm((c) =>
+    incluirPendencias(c, { id: S.visitBId, ...v, ocorrencias: [S.visitBId] }, d),
+  ),
+  "adm/visitas#criarVisitaAvulsaAction": soAdm((c) =>
+    criarVisitaAvulsa(c, { localId: S.siteBId, indice: 1, ocorrencias: [S.visitBId] }, d),
+  ),
   // Biblioteca (TL-104, TL-105)
   "adm/tipos#criarTipoAction": soAdm((c) => criarTipo(c, nada, d)),
   "adm/tipos#atualizarTipoAction": soAdm((c) =>

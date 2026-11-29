@@ -11,6 +11,7 @@ import { formatarDataHora, mascararCep } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
 import {
   type EventoDoHistorico,
+  listarPendenciasParaIncluir,
   listarTecnicosAtivos,
   obterVisita,
   type VisitaNaTela,
@@ -19,6 +20,7 @@ import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
 import { AgendarVisita } from "../agendar";
 import { CancelarVisita } from "./cancelar";
+import { MoverOcorrencias } from "./mover-ocorrencias";
 
 export const metadata = { title: "Visita – Sistema PMOC" };
 
@@ -51,7 +53,10 @@ export default async function VisitaPage({ params }: { params: Promise<{ id: str
   const hoje = hojeEmSaoPaulo(agora);
   const mes = mesDeReferencia(v.referencia);
   const podeAgendar = v.acoes.agendar || v.acoes.remarcar;
-  const tecnicos = podeAgendar ? await listarTecnicosAtivos(s.ctx, deps) : [];
+  const [tecnicos, pendencias] = await Promise.all([
+    podeAgendar ? listarTecnicosAtivos(s.ctx, deps) : [],
+    v.acoes.incluirPendencias ? listarPendenciasParaIncluir(s.ctx, v.id, deps) : [],
+  ]);
   const e = v.endereco;
   const endereco = [
     `${e.logradouro}, ${e.semNumero ? "s/n" : e.numero}${e.complemento ? ` – ${e.complemento}` : ""}`,
@@ -93,6 +98,29 @@ export default async function VisitaPage({ params }: { params: Promise<{ id: str
                 }}
                 tecnicos={tecnicos}
                 hoje={hoje}
+              />
+            )}
+            {v.acoes.dividir && (
+              <MoverOcorrencias
+                modo="DIVIDIR"
+                visitaId={v.id}
+                rowVersion={v.rowVersion}
+                itens={v.itens}
+              />
+            )}
+            {v.acoes.incluirPendencias && (
+              <MoverOcorrencias
+                modo="INCLUIR"
+                visitaId={v.id}
+                rowVersion={v.rowVersion}
+                itens={pendencias.map((p) => ({
+                  ...p,
+                  detalhe: p.visitaAtualId
+                    ? p.visitaAtualData
+                      ? `Na visita de ${dataBr(p.visitaAtualData)}`
+                      : "Em outra visita a agendar"
+                    : "Sem visita",
+                }))}
               />
             )}
             {v.acoes.cancelar && <CancelarVisita id={v.id} rowVersion={v.rowVersion} />}

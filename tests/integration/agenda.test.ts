@@ -6,7 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   agendarVisita,
   cancelarVisita,
+  criarVisitaAvulsa,
+  dividirVisita,
+  incluirPendencias,
   listarAgenda,
+  listarLocaisParaAvulsa,
+  listarOcorrenciasParaAvulsa,
+  listarPendenciasParaIncluir,
   listarTecnicosAtivos,
   obterVisita,
 } from "../../src/modules/visitas";
@@ -386,5 +392,227 @@ describe("TL-131 e banco", () => {
       ),
     );
     expect(falha).toContain("precisa ser TECNICO ATIVO (RN-073)");
+  });
+});
+
+describe("FL-10 dividir, visita avulsa e incluir pendências (RN-061 a RN-064)", () => {
+  /** 2 equipamentos × 2 atividades mensais: 4 ocorrências por mês. */
+  let p2: { pmocId: string; localId: string; equipamentos: string[] };
+
+  const visitasDoMes = async (mes: number) =>
+    (await amb.owner`SELECT id, row_version AS "rowVersion", status, origin
+      FROM visit WHERE pmoc_id = ${p2.pmocId} AND reference_month_index = ${mes}
+        AND deleted_at IS NULL ORDER BY created_at`) as unknown as {
+      id: string;
+      rowVersion: number;
+      status: string;
+      origin: string;
+    }[];
+  const vinculosAtivos = async (visitaId: string) =>
+    (await amb.owner`SELECT o.id, o.equipment_id AS equipamento FROM visit_occurrence vo
+      JOIN occurrence o ON o.id = vo.occurrence_id
+      WHERE vo.visit_id = ${visitaId} AND vo.removed_at IS NULL
+      ORDER BY o.equipment_id, o.id`) as unknown as { id: string; equipamento: string }[];
+
+  beforeAll(async () => {
+    const tipo = await amb.novoTipo("DIV", ["MM", "MM"]);
+    const c = await amb.cenario([tipo, tipo]);
+    await amb.emitir(c.pmocId);
+    p2 = { pmocId: c.pmocId, localId: c.localId, equipamentos: c.equipamentos };
+  }, 300_000);
+
+  it("RN-062 e CA-17.2: divide por equipamento; cada ocorrência fica em uma só das duas", async () => {
+    const [v] = await visitasDoMes(1);
+    if (!v) throw new Error("sem visita");
+    const antes = await vinculosAtivos(v.id);
+    expect(antes).toHaveLength(4);
+    const doSegundo = antes.filter((x) => x.equipamento === p2.equipamentos[1]).map((x) => x.id);
+    const { novaVisitaId } = await dividirVisita(
+      admCtx(),
+      { id: v.id, rowVersion: v.rowVersion, ocorrencias: doSegundo },
+      amb.deps,
+    );
+    const nova = await obterVisita(admCtx(), novaVisitaId, amb.deps, AGORA);
+    expect(nova).toMatchObject({
+      estado: "A_AGENDAR",
+      origem: "DIVISAO",
+      visitaDeOrigemId: v.id,
+      referencia: "2026-11-01",
+      indice: 1,
+    });
+    expect((await vinculosAtivos(novaVisitaId)).map((x) => x.id).sort()).toEqual(doSegundo.sort());
+    const ficaram = await vinculosAtivos(v.id);
+    expect(ficaram).toHaveLength(2);
+    expect(ficaram.every((x) => x.equipamento === p2.equipamentos[0])).toBe(true);
+    const motivos = (await amb.owner`SELECT removal_reason AS m FROM visit_occurrence
+      WHERE visit_id = ${v.id} AND removed_at IS NOT NULL`) as unknown as { m: string }[];
+    expect(motivos.map((x) => x.m)).toEqual(["DIVISAO", "DIVISAO"]);
+  });
+
+  it("E-10.6: nenhuma, todas ou ocorrência de outra visita são recusadas", async () => {
+    const [v, nova] = await visitasDoMes(1);
+    if (!v || !nova) throw new Error("sem visitas");
+    const minhas = (await vinculosAtivos(v.id)).map((x) => x.id);
+    const outra = (await vinculosAtivos(nova.id)).map((x) => x.id);
+    const casos: [string[], string][] = [
+      [[], "Escolha ao menos uma ocorrência para a nova visita."],
+      [minhas, "Cada visita precisa de ao menos uma ocorrência."],
+      [[minhas[0] as string, outra[0] as string], "não está mais nesta visita"],
+    ];
+    for (const [ocorrencias, msg] of casos) {
+      const e = await erro(
+        dividirVisita(admCtx(), { id: v.id, rowVersion: v.rowVersion, ocorrencias }, amb.deps),
+      );
+      expect(e?.codigo).toBe("VALIDACAO");
+      expect(e?.message).toContain(msg);
+    }
+    expect(await visitasDoMes(1)).toHaveLength(2);
+  });
+
+  it("RN-063: visita avulsa só com ocorrências do mês sem visita ativa", async () => {
+    const locais = await listarLocaisParaAvulsa(admCtx(), amb.deps);
+    const local = locais.find((l) => l.localId === p2.localId);
+    expect(local?.meses.slice(0, 2)).toEqual([
+      { indice: 1, referencia: "2026-11-01" },
+      { indice: 2, referencia: "2026-12-01" },
+    ]);
+    // Com a visita automática do mês 3, nada está livre; cancelada, as 4 ficam livres (RN-075).
+    const livresAntes = await listarOcorrenciasParaAvulsa(
+      admCtx(),
+      { localId: p2.localId, indice: 3 },
+      amb.deps,
+    );
+    expect(livresAntes).toEqual([]);
+    const [m3] = await visitasDoMes(3);
+    if (!m3) throw new Error("sem visita");
+    await cancelarVisita(admCtx(), { id: m3.id, rowVersion: m3.rowVersion }, amb.deps);
+    const livres = await listarOcorrenciasParaAvulsa(
+      admCtx(),
+      { localId: p2.localId, indice: 3 },
+      amb.deps,
+    );
+    expect(livres).toHaveLength(4);
+    const escolhidas = livres.slice(0, 2).map((o) => o.ocorrenciaId);
+    const { id } = await criarVisitaAvulsa(
+      admCtx(),
+      { localId: p2.localId, indice: 3, ocorrencias: escolhidas },
+      amb.deps,
+    );
+    expect(await obterVisita(admCtx(), id, amb.deps, AGORA)).toMatchObject({
+      estado: "A_AGENDAR",
+      origem: "AVULSA",
+      referencia: "2027-01-01",
+    });
+    const restantes = await listarOcorrenciasParaAvulsa(
+      admCtx(),
+      { localId: p2.localId, indice: 3 },
+      amb.deps,
+    );
+    expect(restantes).toHaveLength(2);
+    const ocupada = await erro(
+      criarVisitaAvulsa(
+        admCtx(),
+        { localId: p2.localId, indice: 3, ocorrencias: escolhidas },
+        amb.deps,
+      ),
+    );
+    expect(ocupada).toMatchObject({ codigo: "VALIDACAO", campo: "ocorrencias" });
+  });
+
+  it("RN-063: local sem PMOC emitido não recebe visita avulsa", async () => {
+    const tipo = await amb.novoTipo("AVS", ["MM"]);
+    const rascunho = await amb.cenario([tipo]);
+    const e = await erro(
+      criarVisitaAvulsa(
+        admCtx(),
+        { localId: rascunho.localId, indice: 1, ocorrencias: [rascunho.equipamentos[0] as string] },
+        amb.deps,
+      ),
+    );
+    expect(e).toMatchObject({ codigo: "ESTADO", message: "Este local não tem PMOC emitido." });
+  });
+
+  it("RN-064: inclui pendências; a A_AGENDAR esvaziada é excluída e a AGENDADA, cancelada e notificada", async () => {
+    // Pendências do mês 1 (nas duas visitas da divisão) e do mês 2 (numa visita já iniciada).
+    const [m2] = await visitasDoMes(2);
+    if (!m2) throw new Error("sem visita");
+    await amb.comoSistema(async (tx) => {
+      await tx`UPDATE occurrence SET status = 'PENDENTE', pending_since = '2026-12-01'
+        WHERE pmoc_id = ${p2.pmocId} AND month_index IN (1, 2)`;
+      await tx`UPDATE visit SET scheduled_date = '2026-12-05', technician_user_id = ${tecA},
+        status = 'AGENDADA' WHERE id = ${m2.id}`;
+      await tx`UPDATE visit SET status = 'EM_ANDAMENTO', started_at = now() WHERE id = ${m2.id}`;
+    });
+    const [original, dividida] = await visitasDoMes(1);
+    if (!original || !dividida) throw new Error("sem visitas");
+    await agendarVisita(
+      admCtx(),
+      { id: original.id, rowVersion: original.rowVersion, data: "2026-11-20", tecnicoId: tecA },
+      amb.deps,
+      AGORA,
+    );
+    const [m4] = await visitasDoMes(4);
+    if (!m4) throw new Error("sem visita");
+
+    const opcoes = await listarPendenciasParaIncluir(admCtx(), m4.id, amb.deps);
+    // Só as do mês 1: as do mês 2 estão numa visita iniciada.
+    expect(opcoes).toHaveLength(4);
+    expect(opcoes.every((o) => o.mes === "2026-11-01" && o.estado === "PENDENTE")).toBe(true);
+
+    const daDividida = opcoes
+      .filter((o) => o.visitaAtualId === dividida.id)
+      .map((o) => o.ocorrenciaId);
+    const r1 = await incluirPendencias(
+      admCtx(),
+      { id: m4.id, rowVersion: m4.rowVersion, ocorrencias: daDividida },
+      amb.deps,
+    );
+    expect(r1).toEqual({ incluidas: 2, visitasEsvaziadas: 1 });
+    const [excluida] = (await amb.owner`SELECT deleted_at IS NOT NULL AS excluida
+      FROM visit WHERE id = ${dividida.id}`) as unknown as { excluida: boolean }[];
+    expect(excluida?.excluida).toBe(true);
+
+    const daOriginal = opcoes
+      .filter((o) => o.visitaAtualId === original.id)
+      .map((o) => o.ocorrenciaId);
+    await incluirPendencias(
+      admCtx(),
+      { id: m4.id, rowVersion: m4.rowVersion, ocorrencias: daOriginal },
+      amb.deps,
+    );
+    const cancelada = await obterVisita(admCtx(), original.id, amb.deps, AGORA);
+    expect(cancelada).toMatchObject({ estado: "CANCELADA", canceladaPor: null });
+    expect(cancelada?.historico[0]).toMatchObject({
+      campo: "ESTADO",
+      para: "CANCELADA",
+      autor: null,
+    });
+    const avisados = (await notificacoes(original.id, "VISITA_CANCELADA")).map((n) => n.para);
+    expect(avisados).toContain(tecA);
+
+    // RN-031: a pendência continua no mês previsto original dentro da visita do mês 4.
+    const tela = await obterVisita(admCtx(), m4.id, amb.deps, AGORA);
+    expect(tela?.itens.filter((i) => i.mes === "2026-11-01")).toHaveLength(4);
+    expect(tela?.itens.filter((i) => i.mes === "2027-02-01")).toHaveLength(4);
+    expect(await listarPendenciasParaIncluir(admCtx(), m4.id, amb.deps)).toEqual([]);
+  });
+
+  it("TECNICO e CLIENTE não dividem, não criam avulsa nem incluem pendências", async () => {
+    const [m5] = await visitasDoMes(5);
+    if (!m5) throw new Error("sem visita");
+    for (const ctx of [comoTecnico(), comoCliente()]) {
+      const chamadas: Promise<unknown>[] = [
+        dividirVisita(ctx, { id: m5.id, rowVersion: m5.rowVersion, ocorrencias: [] }, amb.deps),
+        incluirPendencias(
+          ctx,
+          { id: m5.id, rowVersion: m5.rowVersion, ocorrencias: [m5.id] },
+          amb.deps,
+        ),
+        criarVisitaAvulsa(ctx, { localId: p2.localId, indice: 5, ocorrencias: [m5.id] }, amb.deps),
+        listarPendenciasParaIncluir(ctx, m5.id, amb.deps),
+        listarLocaisParaAvulsa(ctx, amb.deps),
+      ];
+      for (const c of chamadas) expect((await erro(c))?.codigo).toBe("SEM_PERMISSAO");
+    }
   });
 });

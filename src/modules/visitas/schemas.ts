@@ -40,3 +40,21 @@ export type AgendarInput = z.input<typeof agendarSchema>;
 /** FL-10 cancelar: motivo opcional (RN-070, decisão R2 2.5). */
 export const cancelarSchema = z.object({ id, rowVersion: versao, motivo: opcional });
 export type CancelarVisitaInput = z.input<typeof cancelarSchema>;
+
+const ocorrencias = z.array(z.uuid()).max(5000);
+
+/** FL-10 dividir: as ocorrências escolhidas vão para a visita nova (RN-062). */
+export const dividirSchema = z.object({ id, rowVersion: versao, ocorrencias });
+export type DividirVisitaInput = z.input<typeof dividirSchema>;
+
+/** FL-10 incluir pendências (RN-064). */
+export const incluirPendenciasSchema = z.object({ id, rowVersion: versao, ocorrencias });
+export type IncluirPendenciasInput = z.input<typeof incluirPendenciasSchema>;
+
+/** FL-10 visita avulsa (RN-063): local, mês de referência (índice do contrato) e ocorrências. */
+export const avulsaSchema = z.object({
+  localId: z.uuid({ error: "Escolha o local." }),
+  indice: z.number({ error: "Escolha o mês de referência." }).int().min(1),
+  ocorrencias,
+});
+export type CriarVisitaAvulsaInput = z.input<typeof avulsaSchema>;

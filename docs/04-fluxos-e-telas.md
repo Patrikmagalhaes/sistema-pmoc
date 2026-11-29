@@ -419,7 +419,7 @@ Passos – visita avulsa [A VALIDAR] (RF-17.3):
 
 Passos – incluir pendências (visita `A_AGENDAR` ou `AGENDADA`) (D-06 a):
 1. ADM: em TL-131 clica "Incluir pendências"; o sistema lista ocorrências `PENDENTE` do mesmo PMOC.
-2. ADM: marca e confirma. Sistema: tira de visita anterior não iniciada, se houver, e inclui nesta; a ocorrência continua no mês previsto original (RN-064, RN-031).
+2. ADM: marca e confirma. Sistema: tira de visita anterior não iniciada, se houver, e inclui nesta; a ocorrência continua no mês previsto original (RN-064, RN-031). Se a visita anterior fica sem ocorrências, ela segue o RN-065 (inferido; a TL-131 diz que visita vazia não deveria ocorrer): `A_AGENDAR` é excluída; `AGENDADA` vai para `CANCELADA` (automático), com notificação (RN-102). Só entram pendências sem visita ou em visita não iniciada.
 
 | Erro | Condição | Comportamento | Regra |
 |---|---|---|---|

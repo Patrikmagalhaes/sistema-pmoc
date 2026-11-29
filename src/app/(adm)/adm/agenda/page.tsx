@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarDays, Search } from "lucide-react";
+import { AlertTriangle, CalendarDays, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -11,7 +11,12 @@ import { Pagination } from "@/components/ui/pagination";
 import { dataBr, mesDeReferencia } from "@/lib/agenda";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
 import { listarClientesParaSelecao } from "@/modules/clientes";
-import { type EstadoVisita, listarAgenda, listarTecnicosAtivos } from "@/modules/visitas";
+import {
+  type EstadoVisita,
+  listarAgenda,
+  listarLocaisParaAvulsa,
+  listarTecnicosAtivos,
+} from "@/modules/visitas";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
 import { AgendarVisita } from "../visitas/agendar";
@@ -53,10 +58,11 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
     mes: um(sp.mes),
     soAtrasadas: sp.atrasadas === "1",
   };
-  const [r, tecnicos, clientes] = await Promise.all([
+  const [r, tecnicos, clientes, locaisAvulsa] = await Promise.all([
     listarAgenda(s.ctx, { ...f, pagina: um(sp.pagina) }, deps, agora),
     listarTecnicosAtivos(s.ctx, deps),
     listarClientesParaSelecao(s.ctx, deps),
+    listarLocaisParaAvulsa(s.ctx, deps),
   ]);
 
   // Valores da URL para chips e paginação (UL-02).
@@ -118,7 +124,19 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
 
   return (
     <Page>
-      <PageHeader titulo="Agenda" meta={`${r.total} ${r.total === 1 ? "visita" : "visitas"}`} />
+      <PageHeader
+        titulo="Agenda"
+        meta={`${r.total} ${r.total === 1 ? "visita" : "visitas"}`}
+        acoes={
+          // TL-130: "Nova visita avulsa" só com PMOC emitido (RN-063).
+          locaisAvulsa.length > 0 && (
+            <Link href="/adm/visitas/nova" className={buttonClasses({ variant: "secondary" })}>
+              <Plus size={20} aria-hidden="true" />
+              Nova visita avulsa
+            </Link>
+          )
+        }
+      />
 
       <FilterBar
         limparHref={BASE}

@@ -166,6 +166,9 @@ export interface VisitaDaAgenda {
   rowVersion: number;
   estado: EstadoVisita;
   pmocId: string;
+  localId: string;
+  /** `reference_month_index`. */
+  indice: number;
   localNome: string;
   /** `reference_month`, `YYYY-MM-DD` (1º dia). */
   referencia: string;
@@ -176,7 +179,8 @@ export interface VisitaDaAgenda {
 }
 
 const colunasAgenda = sql.raw(`v.id, v.row_version AS "rowVersion", v.status AS estado,
-  v.pmoc_id AS "pmocId", s.name AS "localNome",
+  v.pmoc_id AS "pmocId", v.site_id AS "localId", v.reference_month_index AS indice,
+  s.name AS "localNome",
   to_char(v.reference_month, 'YYYY-MM-DD') AS referencia,
   to_char(v.scheduled_date, 'YYYY-MM-DD') AS data, to_char(v.scheduled_time, 'HH24:MI') AS horario,
   v.technician_user_id AS "tecnicoId", t.name AS "tecnicoNome"`);
@@ -327,7 +331,6 @@ export interface LinhaDaAgenda {
   estado: EstadoVisita;
   data: string | null;
   horario: string | null;
-  localId: string;
   localCodigo: string;
   localNome: string;
   clienteNome: string;
@@ -404,10 +407,8 @@ export interface EnderecoDoLocal {
 }
 
 export interface VisitaDetalhada extends VisitaDaAgenda {
-  indice: number;
   origem: "AUTOMATICA" | "RECALCULO" | "DIVISAO" | "AVULSA";
   visitaDeOrigemId: string | null;
-  localId: string;
   localCodigo: string;
   clienteId: string;
   clienteNome: string;
@@ -428,9 +429,9 @@ const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 
 /** TL-131 cabeçalho e seção Execução. */
 export async function obterVisitaDetalhada(tx: Tx, id: string): Promise<VisitaDetalhada | null> {
-  const r = await tx.execute(sql`SELECT ${colunasAgenda}, v.reference_month_index AS indice,
+  const r = await tx.execute(sql`SELECT ${colunasAgenda},
       v.origin AS origem, v.split_from_visit_id AS "visitaDeOrigemId",
-      s.id AS "localId", s.code AS "localCodigo", c.id AS "clienteId",
+      s.code AS "localCodigo", c.id AS "clienteId",
       coalesce(c.trade_name, c.legal_name) AS "clienteNome",
       jsonb_build_object('logradouro', s.address_street, 'numero', s.address_number,
         'semNumero', s.address_without_number, 'complemento', s.address_complement,
@@ -508,4 +509,219 @@ export async function historicoDaVisita(tx: Tx, id: string): Promise<EventoDoHis
     WHERE h.visit_id = ${id}
     ORDER BY h.created_at DESC, h.id`)) as unknown as EventoDoHistorico[];
   return r.map((x) => ({ ...x, em: iso(x.em) as string }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ocorrências entre visitas (FL-10: dividir, avulsa, incluir pendências; RN-061 a RN-064)
+// ---------------------------------------------------------------------------------------------
+
+const lista = (ids: readonly string[]) =>
+  sql`(SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)::uuid)`;
+
+/** Ocorrências com vínculo ativo na visita. */
+export async function ocorrenciasDaVisita(tx: Tx, visitaId: string): Promise<string[]> {
+  const r = (await tx.execute(sql`SELECT occurrence_id AS id FROM visit_occurrence
+    WHERE visit_id = ${visitaId} AND removed_at IS NULL`)) as unknown as { id: string }[];
+  return r.map((x) => x.id);
+}
+
+export interface DadosDaVisitaNova {
+  pmocId: string;
+  localId: string;
+  indice: number;
+  /** `reference_month` (`YYYY-MM-DD`). */
+  referencia: string;
+  origem: "DIVISAO" | "AVULSA";
+  /** `split_from_visit_id` (DM-21), só na divisão. */
+  origemId: string | null;
+  usuarioId: string | null;
+}
+
+/** Visita nova `A_AGENDAR` (RN-062, RN-063). O cliente vem do local, por trigger (AF-06). */
+export async function criarVisita(tx: Tx, v: DadosDaVisitaNova): Promise<string> {
+  const r = await tx.execute(sql`INSERT INTO visit (created_by_user_id, pmoc_id, site_id,
+      reference_month_index, reference_month, origin, split_from_visit_id)
+    VALUES (${v.usuarioId}, ${v.pmocId}, ${v.localId}, ${v.indice}, ${v.referencia}::date,
+      ${v.origem}, ${v.origemId})
+    RETURNING id`);
+  return (r[0] as { id: string }).id;
+}
+
+/** Encerra os vínculos ativos das ocorrências; devolve as visitas de onde elas saíram. */
+export async function encerrarVinculos(
+  tx: Tx,
+  ocorrencias: readonly string[],
+  motivo: "DIVISAO" | "MOVIDA_PARA_OUTRA_VISITA",
+  usuarioId: string | null,
+): Promise<string[]> {
+  if (ocorrencias.length === 0) return [];
+  const r = (await tx.execute(sql`UPDATE visit_occurrence SET removed_at = now(),
+      removed_by_user_id = ${usuarioId}, removal_reason = ${motivo}
+    WHERE occurrence_id IN ${lista(ocorrencias)} AND removed_at IS NULL
+    RETURNING visit_id AS id`)) as unknown as { id: string }[];
+  return [...new Set(r.map((x) => x.id))];
+}
+
+/** Vínculos novos; o índice único parcial garante uma visita ativa por ocorrência (RN-061). */
+export async function vincular(
+  tx: Tx,
+  visitaId: string,
+  ocorrencias: readonly string[],
+): Promise<void> {
+  if (ocorrencias.length === 0) return;
+  await tx.execute(sql`INSERT INTO visit_occurrence (visit_id, occurrence_id)
+    SELECT ${visitaId}::uuid, o FROM ${lista(ocorrencias)} AS x(o)`);
+}
+
+/** Das visitas dadas, as vivas que ficaram sem vínculo ativo, travadas. */
+export async function visitasEsvaziadas(tx: Tx, ids: readonly string[]): Promise<VisitaDaAgenda[]> {
+  if (ids.length === 0) return [];
+  return (await tx.execute(sql`SELECT ${colunasAgenda}
+    FROM visit v JOIN site s ON s.id = v.site_id
+    LEFT JOIN app_user t ON t.id = v.technician_user_id
+    WHERE v.id IN ${lista(ids)} AND v.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM visit_occurrence vo
+        WHERE vo.visit_id = v.id AND vo.removed_at IS NULL)
+    FOR UPDATE OF v`)) as unknown as VisitaDaAgenda[];
+}
+
+/** 03 `visit` [L]: exclusão lógica da `A_AGENDAR` vazia (inferido de RN-065). */
+export async function excluirVisitaVazia(
+  tx: Tx,
+  id: string,
+  usuarioId: string | null,
+  motivo: string,
+): Promise<void> {
+  await tx.execute(sql`UPDATE visit SET deleted_at = now(), deleted_by_user_id = ${usuarioId},
+      deletion_reason = ${motivo}
+    WHERE id = ${id} AND status = 'A_AGENDAR' AND deleted_at IS NULL`);
+}
+
+/** `AGENDADA` vazia → `CANCELADA` automática (`cancelled_by_user_id` nulo; inferido de RN-065). */
+export async function cancelarVisitaVazia(tx: Tx, id: string, motivo: string): Promise<void> {
+  await tx.execute(sql`UPDATE visit SET status = 'CANCELADA', cancelled_at = now(),
+      cancellation_reason = ${motivo}
+    WHERE id = ${id} AND status = 'AGENDADA' AND deleted_at IS NULL`);
+}
+
+export interface OcorrenciaParaEscolher {
+  ocorrenciaId: string;
+  equipamentoId: string;
+  tag: string;
+  tipo: string;
+  ambiente: string;
+  atividade: string;
+  /** `reference_month` da ocorrência (`YYYY-MM-DD`). */
+  mes: string;
+  estado: "PREVISTA" | "PENDENTE";
+  /** Visita não iniciada em que ela está hoje (incluir pendências tira de lá, RN-064). */
+  visitaAtualId: string | null;
+  visitaAtualData: string | null;
+}
+
+const colunasEscolha = sql.raw(`o.id AS "ocorrenciaId", e.id AS "equipamentoId", e.tag,
+  et.name AS tipo, e.location_description AS ambiente, a.title AS atividade,
+  to_char(o.reference_month, 'YYYY-MM-DD') AS mes, o.status AS estado`);
+
+const juntarEscolha = sql.raw(`JOIN equipment e ON e.id = o.equipment_id
+  JOIN equipment_type et ON et.id = e.equipment_type_id
+  JOIN pmoc_activity a ON a.id = o.pmoc_activity_id`);
+
+/**
+ * FL-10 incluir pendências (RN-064, D-06 a): ocorrências `PENDENTE` do PMOC que não estão nesta visita
+ * nem numa visita já iniciada; as que estão numa visita não iniciada vêm com ela.
+ */
+export async function pendenciasIncluiveis(
+  tx: Tx,
+  pmocId: string,
+  visitaId: string,
+): Promise<OcorrenciaParaEscolher[]> {
+  return (await tx.execute(sql`SELECT ${colunasEscolha},
+      va.id AS "visitaAtualId", to_char(va.scheduled_date, 'YYYY-MM-DD') AS "visitaAtualData"
+    FROM occurrence o
+    ${juntarEscolha}
+    LEFT JOIN visit_occurrence vo ON vo.occurrence_id = o.id AND vo.removed_at IS NULL
+    LEFT JOIN visit va ON va.id = vo.visit_id
+    WHERE o.pmoc_id = ${pmocId} AND o.status = 'PENDENTE'
+      AND (va.id IS NULL OR (va.id <> ${visitaId} AND va.status IN ('A_AGENDAR', 'AGENDADA')))
+    ORDER BY o.reference_month, e.tag, a.display_order, a.id`)) as unknown as OcorrenciaParaEscolher[];
+}
+
+/** RN-063: ocorrências do mês do PMOC (`PREVISTA` ou `PENDENTE`) sem visita ativa. */
+export async function ocorrenciasLivresDoMes(
+  tx: Tx,
+  pmocId: string,
+  indice: number,
+): Promise<OcorrenciaParaEscolher[]> {
+  return (await tx.execute(sql`SELECT ${colunasEscolha},
+      NULL::uuid AS "visitaAtualId", NULL::text AS "visitaAtualData"
+    FROM occurrence o
+    ${juntarEscolha}
+    WHERE o.pmoc_id = ${pmocId} AND o.month_index = ${indice}
+      AND o.status IN ('PREVISTA', 'PENDENTE')
+      AND NOT EXISTS (SELECT 1 FROM visit_occurrence vo
+        WHERE vo.occurrence_id = o.id AND vo.removed_at IS NULL)
+    ORDER BY e.tag, a.display_order, a.id`)) as unknown as OcorrenciaParaEscolher[];
+}
+
+export interface LocalParaAvulsa {
+  localId: string;
+  localCodigo: string;
+  localNome: string;
+  clienteNome: string;
+  pmocId: string;
+  /** Meses do PMOC com ocorrências (`indice`, `referencia` `YYYY-MM-DD`). */
+  meses: { indice: number; referencia: string }[];
+}
+
+/** TL-130 "Nova visita avulsa": locais com PMOC emitido vivo (`EMITIDO` ou `ASSINADO_CLIENTE`). */
+export async function locaisParaAvulsa(tx: Tx): Promise<LocalParaAvulsa[]> {
+  return (await tx.execute(sql`SELECT s.id AS "localId", s.code AS "localCodigo",
+      s.name AS "localNome", coalesce(c.trade_name, c.legal_name) AS "clienteNome",
+      p.id AS "pmocId",
+      coalesce((SELECT jsonb_agg(jsonb_build_object('indice', m.month_index,
+          'referencia', to_char(m.reference_month, 'YYYY-MM-DD')) ORDER BY m.month_index)
+        FROM (SELECT DISTINCT o.month_index, o.reference_month FROM occurrence o
+          WHERE o.pmoc_id = p.id) m), '[]'::jsonb) AS meses
+    FROM pmoc p
+    JOIN contract k ON k.id = p.contract_id AND k.deleted_at IS NULL
+    JOIN site s ON s.id = k.site_id AND s.deleted_at IS NULL
+    JOIN client c ON c.id = s.client_id
+    WHERE p.deleted_at IS NULL AND p.status IN ('EMITIDO', 'ASSINADO_CLIENTE')
+    ORDER BY lower(c.legal_name), s.code`)) as unknown as LocalParaAvulsa[];
+}
+
+/** PMOC emitido vivo do local, para a visita avulsa (o mesmo filtro de `locaisParaAvulsa`). */
+export async function pmocEmitidoDoLocal(
+  tx: Tx,
+  localId: string,
+): Promise<{ pmocId: string; localNome: string } | null> {
+  const r = await tx.execute(sql`SELECT p.id AS "pmocId", s.name AS "localNome"
+    FROM pmoc p
+    JOIN contract k ON k.id = p.contract_id AND k.deleted_at IS NULL
+    JOIN site s ON s.id = k.site_id AND s.deleted_at IS NULL
+    WHERE s.id = ${localId} AND p.deleted_at IS NULL
+      AND p.status IN ('EMITIDO', 'ASSINADO_CLIENTE')
+    FOR SHARE OF p`);
+  return (r[0] as { pmocId: string; localNome: string } | undefined) ?? null;
+}
+
+/** Mês de referência do PMOC (`reference_month` das ocorrências daquele índice). */
+export async function referenciaDoMes(
+  tx: Tx,
+  pmocId: string,
+  indice: number,
+): Promise<string | null> {
+  const r = await tx.execute(sql`SELECT to_char(reference_month, 'YYYY-MM-DD') AS referencia
+    FROM occurrence WHERE pmoc_id = ${pmocId} AND month_index = ${indice} LIMIT 1`);
+  return (r[0] as { referencia: string } | undefined)?.referencia ?? null;
+}
+
+/** Trava as visitas dadas que continuam não iniciadas; devolve quantas são. */
+export async function travarNaoIniciadas(tx: Tx, ids: readonly string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const r = await tx.execute(sql`SELECT id FROM visit
+    WHERE id IN ${lista(ids)} AND deleted_at IS NULL AND status IN ('A_AGENDAR', 'AGENDADA')
+    FOR UPDATE`);
+  return r.length;
 }

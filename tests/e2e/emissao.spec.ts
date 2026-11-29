@@ -145,4 +145,20 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
     await expect(page.getByText(`Técnico: de — para ${tecnico}`)).toBeVisible();
     await expect(page.getByRole("button", { name: "Remarcar" })).toBeVisible();
   });
+
+  await test.step("RN-062 e CA-17.2: divide a visita; o equipamento marcado vai para a nova", async () => {
+    const original = page.url();
+    await page.getByRole("button", { name: "Dividir visita" }).click();
+    const d = page.getByRole("dialog");
+    const grupo = d.getByRole("group", { name: "Ocorrências da visita" });
+    await grupo.getByRole("checkbox").first().check(); // o equipamento inteiro
+    await d.getByRole("button", { name: /^Mover \d+ para a nova visita$/ }).click();
+    await expect(page.getByText("Visita dividida. Esta é a nova visita.")).toBeVisible();
+    await expect(page).not.toHaveURL(original);
+    await expect(page.getByText("Divisão de outra visita")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Abrir visita de origem" })).toHaveAttribute(
+      "href",
+      new URL(original).pathname,
+    );
+  });
 });

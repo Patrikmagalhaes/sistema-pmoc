@@ -4,6 +4,7 @@ import { hojeEmSaoPaulo } from "@/lib/hoje";
 import { can } from "@/modules/autorizacao";
 import type { RequestContext } from "@/server/context";
 import type { Database, Tx } from "@/server/db";
+import { restricaoViolada } from "@/server/db/errors";
 import {
   type AcoesDaVisita,
   type AvisosDeAgenda,
@@ -18,14 +19,21 @@ import {
   textoTecnicoTrocado,
   visitaAtrasada,
 } from "./domain/agenda";
+import { destinoDaVisitaVazia, MENSAGEM_DIVISAO, problemaNaDivisao } from "./domain/ocorrencias";
 import type { AcompanhamentoDasVisitas, EstadoVisita, VisitaDoPmoc } from "./domain/recalculo";
 import type { VisitaIniciada } from "./repo";
 import * as repo from "./repo";
 import {
   type AgendarInput,
   agendarSchema,
+  avulsaSchema,
   type CancelarVisitaInput,
+  type CriarVisitaAvulsaInput,
   cancelarSchema,
+  type DividirVisitaInput,
+  dividirSchema,
+  type IncluirPendenciasInput,
+  incluirPendenciasSchema,
 } from "./schemas";
 
 /**
@@ -376,5 +384,220 @@ export async function obterVisita(
       itens: await repo.itensDaVisita(tx, id),
       historico: await repo.historicoDaVisita(tx, id),
     };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ocorrências entre visitas (FL-10: dividir, avulsa, incluir pendências). Só o ADM.
+// ---------------------------------------------------------------------------------------------
+
+const MOTIVO_VAZIA = "Sem ocorrências depois de as pendências irem para outra visita (RN-064).";
+
+/** RN-061: corrida em que outra visita pegou a ocorrência primeiro (índice único parcial). */
+const ocorrenciaOcupada = () =>
+  new ErroVisitas(
+    "VALIDACAO",
+    "Uma das ocorrências escolhidas entrou em outra visita. Recarregue a página.",
+    "ocorrencias",
+  );
+
+async function comRestricoes<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (restricaoViolada(e) === "visit_occurrence_active_uq") throw ocorrenciaOcupada();
+    throw e;
+  }
+}
+
+/** Visita travada, na versão vista e ainda não iniciada (E-10.3, E-10.5). */
+async function visitaParaMudar(tx: Tx, id: string, rowVersion: number) {
+  const v = await repo.buscarVisitaDaAgenda(tx, id, true);
+  if (!v) throw naoEncontrada();
+  if (v.rowVersion !== rowVersion) throw conflito();
+  if (!naoIniciadaNaAgenda(v.estado)) throw estadoFechado(v.estado);
+  return v;
+}
+
+/**
+ * FL-10 dividir (RN-062 [A VALIDAR]; CA-17.2): as ocorrências escolhidas saem para uma visita nova
+ * `A_AGENDAR` do mesmo mês (`origin = 'DIVISAO'`, DM-21); as outras ficam. Nenhuma fica vazia (E-10.6).
+ */
+export async function dividirVisita(
+  ctx: RequestContext,
+  input: DividirVisitaInput,
+  deps: VisitasDeps,
+): Promise<{ novaVisitaId: string }> {
+  exigirGestao(ctx);
+  const v = dividirSchema.parse(input);
+  return comRestricoes(() =>
+    deps.db.withTransaction(ctx, async (tx) => {
+      const atual = await visitaParaMudar(tx, v.id, v.rowVersion);
+      const problema = problemaNaDivisao(await repo.ocorrenciasDaVisita(tx, v.id), v.ocorrencias);
+      if (problema) throw new ErroVisitas("VALIDACAO", MENSAGEM_DIVISAO[problema], "ocorrencias");
+      const mover = [...new Set(v.ocorrencias)];
+      const novaVisitaId = await repo.criarVisita(tx, {
+        pmocId: atual.pmocId,
+        localId: atual.localId,
+        indice: atual.indice,
+        referencia: atual.referencia,
+        origem: "DIVISAO",
+        origemId: atual.id,
+        usuarioId: ctx.userId,
+      });
+      await repo.encerrarVinculos(tx, mover, "DIVISAO", ctx.userId);
+      await repo.vincular(tx, novaVisitaId, mover);
+      return { novaVisitaId };
+    }),
+  );
+}
+
+/**
+ * FL-10 incluir pendências (RN-064, D-06 a): ocorrências `PENDENTE` do mesmo PMOC entram nesta visita
+ * e saem da visita não iniciada em que estavam; continuam no mês previsto original (RN-031). A visita
+ * que fica vazia segue o RN-065 (inferido): `A_AGENDAR` é excluída, `AGENDADA` é cancelada e notificada.
+ */
+export async function incluirPendencias(
+  ctx: RequestContext,
+  input: IncluirPendenciasInput,
+  deps: VisitasDeps,
+): Promise<{ incluidas: number; visitasEsvaziadas: number }> {
+  exigirGestao(ctx);
+  const v = incluirPendenciasSchema.parse(input);
+  const escolhidas = [...new Set(v.ocorrencias)];
+  if (escolhidas.length === 0) {
+    throw new ErroVisitas("VALIDACAO", "Escolha ao menos uma pendência.", "ocorrencias");
+  }
+  return comRestricoes(() =>
+    deps.db.withTransaction(ctx, async (tx) => {
+      const atual = await visitaParaMudar(tx, v.id, v.rowVersion);
+      const disponiveis = new Map(
+        (await repo.pendenciasIncluiveis(tx, atual.pmocId, atual.id)).map((p) => [
+          p.ocorrenciaId,
+          p,
+        ]),
+      );
+      if (escolhidas.some((o) => !disponiveis.has(o))) {
+        throw new ErroVisitas(
+          "VALIDACAO",
+          "Uma das pendências escolhidas não está mais disponível. Recarregue a página.",
+          "ocorrencias",
+        );
+      }
+      // As visitas de origem travadas: o técnico não pode iniciá-las no meio da troca.
+      const origens = [
+        ...new Set(
+          escolhidas.map((o) => disponiveis.get(o)?.visitaAtualId).filter((x): x is string => !!x),
+        ),
+      ];
+      if ((await repo.travarNaoIniciadas(tx, origens)) !== origens.length) throw conflito();
+
+      await repo.encerrarVinculos(tx, escolhidas, "MOVIDA_PARA_OUTRA_VISITA", ctx.userId);
+      await repo.vincular(tx, atual.id, escolhidas);
+
+      const vazias = await repo.visitasEsvaziadas(tx, origens);
+      for (const x of vazias) {
+        const destino = destinoDaVisitaVazia(x.estado);
+        if (destino === "EXCLUIR")
+          await repo.excluirVisitaVazia(tx, x.id, ctx.userId, MOTIVO_VAZIA);
+        if (destino === "CANCELAR") {
+          await repo.cancelarVisitaVazia(tx, x.id, MOTIVO_VAZIA);
+          await repo.gravarHistorico(
+            tx,
+            x.id,
+            null, // cancelamento automático (03 `visit.cancelled_by_user_id`)
+            randomUUID(),
+            [{ campo: "ESTADO", de: "AGENDADA", para: "CANCELADA" }],
+            MOTIVO_VAZIA,
+          );
+          await repo.notificarVisita(
+            tx,
+            x.id,
+            "VISITA_CANCELADA",
+            textoCancelada(x.localNome, x.data, x.referencia),
+            { data: x.data },
+            x.tecnicoId ? [x.tecnicoId] : [],
+          );
+        }
+      }
+      return { incluidas: escolhidas.length, visitasEsvaziadas: vazias.length };
+    }),
+  );
+}
+
+/**
+ * FL-10 visita avulsa (RN-063 [A VALIDAR]): visita `A_AGENDAR` (`origin = 'AVULSA'`) do PMOC emitido
+ * do local, num mês de referência, com ocorrências desse mês sem visita ativa.
+ */
+export async function criarVisitaAvulsa(
+  ctx: RequestContext,
+  input: CriarVisitaAvulsaInput,
+  deps: VisitasDeps,
+): Promise<{ id: string }> {
+  exigirGestao(ctx);
+  const v = avulsaSchema.parse(input);
+  const escolhidas = [...new Set(v.ocorrencias)];
+  if (escolhidas.length === 0) {
+    throw new ErroVisitas("VALIDACAO", "Escolha ao menos uma ocorrência.", "ocorrencias");
+  }
+  return comRestricoes(() =>
+    deps.db.withTransaction(ctx, async (tx) => {
+      const p = await repo.pmocEmitidoDoLocal(tx, v.localId);
+      if (!p) throw new ErroVisitas("ESTADO", "Este local não tem PMOC emitido.", "localId");
+      const referencia = await repo.referenciaDoMes(tx, p.pmocId, v.indice);
+      if (!referencia) throw new ErroVisitas("VALIDACAO", "Mês de referência inválido.", "indice");
+      const livres = new Set(
+        (await repo.ocorrenciasLivresDoMes(tx, p.pmocId, v.indice)).map((o) => o.ocorrenciaId),
+      );
+      if (escolhidas.some((o) => !livres.has(o))) throw ocorrenciaOcupada();
+      const id = await repo.criarVisita(tx, {
+        pmocId: p.pmocId,
+        localId: v.localId,
+        indice: v.indice,
+        referencia,
+        origem: "AVULSA",
+        origemId: null,
+        usuarioId: ctx.userId,
+      });
+      await repo.vincular(tx, id, escolhidas);
+      return { id };
+    }),
+  );
+}
+
+/** TL-131 "Incluir pendências": as que podem entrar nesta visita (só ADM). */
+export async function listarPendenciasParaIncluir(
+  ctx: RequestContext,
+  visitaId: string,
+  deps: VisitasDeps,
+): Promise<repo.OcorrenciaParaEscolher[]> {
+  exigirGestao(ctx);
+  return deps.db.withTransaction(ctx, async (tx) => {
+    const v = await repo.buscarVisitaDaAgenda(tx, visitaId, false);
+    if (!v || !naoIniciadaNaAgenda(v.estado)) return [];
+    return repo.pendenciasIncluiveis(tx, v.pmocId, v.id);
+  });
+}
+
+/** TL-130 "Nova visita avulsa": locais com PMOC emitido e os meses de cada um (só ADM). */
+export async function listarLocaisParaAvulsa(
+  ctx: RequestContext,
+  deps: VisitasDeps,
+): Promise<repo.LocalParaAvulsa[]> {
+  exigirGestao(ctx);
+  return deps.db.withTransaction(ctx, (tx) => repo.locaisParaAvulsa(tx));
+}
+
+/** RN-063: ocorrências do mês sem visita ativa, para a visita avulsa (só ADM). */
+export async function listarOcorrenciasParaAvulsa(
+  ctx: RequestContext,
+  f: { localId: string; indice: number },
+  deps: VisitasDeps,
+): Promise<repo.OcorrenciaParaEscolher[]> {
+  exigirGestao(ctx);
+  if (!uuidOuNulo(f.localId) || !Number.isInteger(f.indice) || f.indice < 1) return [];
+  return deps.db.withTransaction(ctx, async (tx) => {
+    const p = await repo.pmocEmitidoDoLocal(tx, f.localId);
+    return p ? repo.ocorrenciasLivresDoMes(tx, p.pmocId, f.indice) : [];
   });
 }

@@ -1,7 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { agendarVisita, cancelarVisita, ErroVisitas } from "@/modules/visitas";
+import {
+  agendarVisita,
+  cancelarVisita,
+  criarVisitaAvulsa,
+  dividirVisita,
+  ErroVisitas,
+  incluirPendencias,
+} from "@/modules/visitas";
 import { sessionAction } from "@/server/action";
 import { getDatabase } from "@/server/db";
 
@@ -59,4 +66,27 @@ export const cancelarVisitaAction = sessionAction
       await cancelarVisita(ctx.req, parsedInput, deps());
       return {};
     }),
+  );
+
+const ocorrencias = z.array(z.string()).max(5000);
+
+/** TL-131 "Dividir visita" (FL-10; RN-062): devolve a visita nova. */
+export const dividirVisitaAction = sessionAction
+  .inputSchema(z.object({ ...comVersao, ocorrencias }))
+  .action(async ({ parsedInput, ctx }) =>
+    executar(() => dividirVisita(ctx.req, parsedInput, deps())),
+  );
+
+/** TL-131 "Incluir pendências" (FL-10; RN-064). */
+export const incluirPendenciasAction = sessionAction
+  .inputSchema(z.object({ ...comVersao, ocorrencias }))
+  .action(async ({ parsedInput, ctx }) =>
+    executar(() => incluirPendencias(ctx.req, parsedInput, deps())),
+  );
+
+/** TL-130 "Nova visita avulsa" (FL-10; RN-063): devolve a visita criada. */
+export const criarVisitaAvulsaAction = sessionAction
+  .inputSchema(z.object({ localId: z.string(), indice: z.number().int(), ocorrencias }))
+  .action(async ({ parsedInput, ctx }) =>
+    executar(() => criarVisitaAvulsa(ctx.req, parsedInput, deps())),
   );
