@@ -1,6 +1,6 @@
 import "server-only";
 import { type Job, PgBoss, type SendOptions } from "pg-boss";
-import { codigoDoErro } from "@/modules/jobs";
+import { codigoDoErro, type FalhaFinal } from "@/modules/jobs";
 
 /**
  * Fila de jobs (05 §3.9; ADR-01) no próprio Postgres, sem worker permanente (S-03). O esquema e as
@@ -60,12 +60,14 @@ export const PRAZO_FILA_MS = 700_000;
  * J-07 (05 §3.9; 06 FIN-08; AF-20): uma chamada do cron. Roda a manutenção (devolve à fila o job que
  * ficou `active` numa chamada derrubada; S-03), busca um job por vez em cada fila até todas
  * esvaziarem ou até o prazo, conclui ou registra a falha (o pg-boss faz as novas tentativas) e
- * desliga, fechando as conexões.
+ * desliga, fechando as conexões. Na última tentativa que falha, chama `aoFalharDeVez` (05 §3.9:
+ * notificação aos ADMs) e registra `error`; nas intermediárias, `warn` (06 OBS-24).
  */
 export async function processarFila(opcoes: {
   connectionString: string;
   handlers: Partial<Record<Fila, HandlerDeJob>>;
   prazoMs?: number;
+  aoFalharDeVez?: (f: FalhaFinal) => Promise<unknown>;
 }): Promise<ResultadoFila> {
   const inicio = Date.now();
   const prazo = inicio + (opcoes.prazoMs ?? PRAZO_FILA_MS);
@@ -86,7 +88,10 @@ export async function processarFila(opcoes: {
       }
       let algum = false;
       for (const [fila, handler] of filas) {
-        const [job] = await boss.fetch<Record<string, unknown>>(fila, { batchSize: 1 });
+        const [job] = await boss.fetch<Record<string, unknown>>(fila, {
+          batchSize: 1,
+          includeMetadata: true, // retryLimit: saber se esta é a última tentativa
+        });
         if (!job) continue;
         algum = true;
         try {
@@ -97,10 +102,21 @@ export async function processarFila(opcoes: {
           // Só o código do erro vai para o pg-boss e o log: a mensagem pode trazer dado pessoal.
           const codigo = codigoDoErro(e);
           await boss.fail(fila, job.id, { erro: codigo });
-          console.error(
-            `[fila] job ${fila} ${job.id} falhou: ${codigo} (tentativa ${job.retryCount + 1})`,
-          );
           falhas++;
+          const tentativas = job.retryCount + 1;
+          const final = job.retryCount >= job.retryLimit;
+          const linha = `[fila] job ${fila} ${job.id} falhou: ${codigo} (tentativa ${tentativas})`;
+          if (!final) {
+            console.warn(linha);
+            continue;
+          }
+          console.error(`${linha}: falha final`);
+          try {
+            await opcoes.aoFalharDeVez?.({ fila, jobId: job.id, tentativas, codigo });
+          } catch (n) {
+            // A notificação não pode derrubar a fila: o job já está `failed` e o erro, no log.
+            console.error(`[fila] notificação da falha de ${job.id} falhou: ${codigoDoErro(n)}`);
+          }
         }
       }
       if (!algum) break; // FIN-08: fila vazia → encerra na hora

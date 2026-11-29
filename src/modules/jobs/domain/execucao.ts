@@ -23,3 +23,30 @@ export function codigoDoErro(e: unknown, profundidade = 0): string {
   if (typeof x.name === "string" && x.name !== "" && x.name !== "Error") return x.name.slice(0, 60);
   return "ERRO";
 }
+
+/** Nome de cada fila na notificação (UI). Fila sem nome aparece pelo identificador. */
+const NOME_DA_FILA: Record<string, string> = {
+  diario: "Processamento diário (pendências e estado dos contratos)",
+};
+
+export interface FalhaFinal {
+  fila: string;
+  jobId: string;
+  /** Tentativas feitas (a última inclusa). */
+  tentativas: number;
+  /** `codigoDoErro` da última tentativa. */
+  codigo: string;
+}
+
+/** 05 §3.9 / 06 OBS-36: texto da notificação `JOB_FALHOU` ao ADM (texto da UI). */
+export function textoDeFalhaFinal(f: FalhaFinal): { titulo: string; corpo: string } {
+  const nome = NOME_DA_FILA[f.fila] ?? f.fila;
+  const vezes = f.tentativas === 1 ? "1 tentativa" : `${f.tentativas} tentativas`;
+  return {
+    titulo: "Falha em tarefa automática",
+    corpo: `${nome} falhou depois de ${vezes} (código ${f.codigo}). A próxima execução programada tenta de novo.`,
+  };
+}
+
+/** Uma notificação por job (E-18.2 vale aqui também): `job:{fila}:{id}`. */
+export const chaveDeFalha = (f: Pick<FalhaFinal, "fila" | "jobId">) => `job:${f.fila}:${f.jobId}`;

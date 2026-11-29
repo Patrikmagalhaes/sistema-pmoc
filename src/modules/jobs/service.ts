@@ -3,7 +3,13 @@ import { atualizarEstadosDosContratosNaTransacao } from "@/modules/clientes";
 import { marcarPendentesNaTransacao } from "@/modules/cronograma";
 import type { RequestContext } from "@/server/context";
 import type { Database, Tx } from "@/server/db";
-import { codigoDoErro, DATA_ISO } from "./domain/execucao";
+import {
+  chaveDeFalha,
+  codigoDoErro,
+  DATA_ISO,
+  type FalhaFinal,
+  textoDeFalhaFinal,
+} from "./domain/execucao";
 import * as repo from "./repo";
 
 /**
@@ -143,4 +149,25 @@ export async function registrarChamadaDaFila(
     }),
   );
   return true;
+}
+
+/**
+ * 05 §3.9 / 06 OBS-36: falha final de um job da fila (esgotou as tentativas) → notificação
+ * `JOB_FALHOU` aos ADMs, uma vez por job. O evento no Sentry entra quando o Sentry for configurado
+ * (Etapa 10); até lá, o log de erro do processador.
+ */
+export async function notificarFalhaFinal(
+  ctx: RequestContext,
+  deps: JobsDeps,
+  f: FalhaFinal,
+): Promise<number> {
+  exigirSistema(ctx);
+  const texto = textoDeFalhaFinal(f);
+  return deps.db.withTransaction(ctx, (tx) =>
+    repo.notificarFalha(tx, {
+      ...texto,
+      payload: { fila: f.fila, jobId: f.jobId, tentativas: f.tentativas, codigo: f.codigo },
+      chave: chaveDeFalha(f),
+    }),
+  );
 }

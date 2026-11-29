@@ -329,7 +329,7 @@ Ver §3.10.
 
 **Regras da fila:**
 - Todo job é idempotente (rodar duas vezes não duplica nada) e tem `singletonKey` quando faz sentido (ex.: `visit_report:{visit_report_version_id}`).
-- Até 3 tentativas com espera crescente; falha final gera notificação para os ADMs e evento no Sentry.
+- Até 3 tentativas com espera crescente; falha final gera notificação `JOB_FALHOU` para os ADMs `ATIVO` (uma por job; decisão de 29/11/2026) e evento no Sentry (quando o Sentry for configurado, Etapa 10; até lá, log `error`). Tentativas intermediárias: log `warn` (06 OBS-24).
 - J-01 envia **heartbeat** ao Better Stack ao terminar; se não chegar, você recebe alerta (§7.6).
 - Fuso: todo cálculo de data de negócio usa `America/Sao_Paulo` (RNF-12), nunca o fuso do servidor.
 

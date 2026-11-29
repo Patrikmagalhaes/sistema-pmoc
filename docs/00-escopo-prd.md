@@ -456,6 +456,7 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
 | PMOC aguardando assinatura | Usuários do cliente |
 | Relatório assinado pelo cliente | ADM; técnico da visita |
 | Ocorrências que viraram Pendente | ADM |
+| Tarefa automática (job da fila) falhou depois de todas as tentativas (decisão de 29/11/2026; 05 §3.9, 06 OBS-36) | ADM |
 
 - Critérios de aceite:
   - CA-19.1 Dado uma visita remarcada, então o técnico e os usuários do cliente veem uma notificação não lida com a data antiga e a nova.

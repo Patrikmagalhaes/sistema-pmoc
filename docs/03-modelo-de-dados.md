@@ -619,7 +619,7 @@ Colunas próprias (sem `[P]`): `id uuid`, `created_at timestamptz`.
 | Coluna | Tipo | Obrig. | Descrição |
 |---|---|---|---|
 | `recipient_user_id` | `uuid` FK `app_user` | sim | Destinatário (só `ATIVO` recebe, RN-141). |
-| `event_type` | `text` enum `notification_event` | sim | Evento (RN-101 a RN-106). |
+| `event_type` | `text` enum `notification_event` | sim | Evento (RN-101 a RN-106; `JOB_FALHOU`: 06 OBS-36). |
 | `title` | `text` | sim | Título curto. |
 | `body` | `text` | sim | Texto (ex.: data antiga e nova, CA-19.1). |
 | `entity_type` | `text` | não | Tabela de destino do link (ex.: `visit`). |
@@ -754,7 +754,7 @@ Regra adotada: uma entidade ou coluna entra no MVP quando é necessária para um
 | E8 | Registro de itens não aplicados ou para revisão na sincronização (`sync_review_item`; o nome provisório era `unapplied_sync_record`) | Sim (offline nível 1, R2 1.1 b) | 05 §6.5; 02 §11.2 (CF-01, CF-03, CF-05, CF-06) | Decidida (AF-03): §2.11 |
 | E9 | Aparelho do técnico (`device`) | Sim, simplificado | 05 §6.4 e §6.6 | Decidida (AF-03): §2.11. Sem PIN ("Depois", R2 1.5 a) |
 | E10 | Hora do aparelho e `base_row_version` | Sim | 06 INT-20; 02 CF-04 | Decidida (AF-03): hora do aparelho em `occurrence_record.device_updated_at`, `visit_equipment_note.device_updated_at`, `visit.device_started_at`, `photo.captured_at` e `visit_receipt.device_signed_at`. `base_row_version` **não** é coluna: vai em cada operação da fila e é comparada com `row_version` (bloco `[P]`); só fica gravada em `sync_review_item` |
-| E11 | Novos valores de `notification_event` | Sim, conforme o escopo | §4 | Valores a listar conforme as funções aceitas (A2 a elimina "PDF pronto" e "job falhou") |
+| E11 | Novos valores de `notification_event` | Sim, conforme o escopo | §4 | Valores a listar conforme as funções aceitas (A2 a elimina "PDF pronto" e o "job falhou" do PDF em fila). **29/11/2026 (decisão do usuário, delegada):** `JOB_FALHOU` para a falha final dos jobs da fila (05 §3.9, 06 OBS-36), aos ADMs `ATIVO`, uma por job (`dedupe_key` `job:{fila}:{id}`) |
 | E12 | Novos valores de `file_kind` | Sim, conforme o escopo | §4 | Decidida (AF-10): `COMPROVANTE_PDF` e `COMPROVANTE_ASSINATURA_IMG` |
 | E13 | Estado "emissão em andamento" | **Não** (A2 a: emissão síncrona) | — | Reavaliar só se o spike S-01 reprovar (AF-11) |
 | E14 | Contadores de limite de requisições | Sim | 06 §1.5 | Decidida (AF-18): `auth_rate_limit` (login e TOTP), `rate_limit_counter` (§2.11) e `visit_report_version.ai_generation_count` |
@@ -838,7 +838,7 @@ Implementação: `text` + `CHECK` (DM-02). Ordem dos valores = ordem de exibiç�
 | `report_status` | `RASCUNHO`, `AGUARDANDO_ASSINATURA`, `ASSINADO_CLIENTE` | `visit_report`, `visit_report_version` | doc 02 §7.6 |
 | `ai_generation_status` | `NAO_SOLICITADA`, `GERADA`, `FALHOU` | `visit_report_version` | RNF-10 (inferido) |
 | `signed_document_type` | `PMOC_VERSAO`, `RELATORIO_VERSAO` | `document_signature`, `document_follow_up_note` | DEC-20 |
-| `notification_event` | `VISITA_AGENDADA`, `VISITA_REMARCADA`, `VISITA_CANCELADA`, `TECNICO_TROCADO`, `PMOC_AGUARDANDO_ASSINATURA`, `RELATORIO_AGUARDANDO_ASSINATURA`, `RELATORIO_ASSINADO`, `OCORRENCIAS_PENDENTES` | `notification.event_type` | RF-19, RN-101 a RN-106 |
+| `notification_event` | `VISITA_AGENDADA`, `VISITA_REMARCADA`, `VISITA_CANCELADA`, `TECNICO_TROCADO`, `PMOC_AGUARDANDO_ASSINATURA`, `RELATORIO_AGUARDANDO_ASSINATURA`, `RELATORIO_ASSINADO`, `OCORRENCIAS_PENDENTES`, `JOB_FALHOU` | `notification.event_type` | RF-19, RN-101 a RN-106; `JOB_FALHOU`: 05 §3.9, 06 OBS-36 (migração 0019) |
 | `notification_status` | `NAO_LIDA`, `LIDA` | `notification.status` | RN-107 |
 | `file_kind` | `LOGO_EMPRESA`, `FOTO`, `PMOC_PDF`, `PMOC_PDF_ASSINADO_CLIENTE`, `RELATORIO_PDF`, `RELATORIO_PDF_ASSINADO_CLIENTE`, `FICHA_ATUALIZADA_PDF`, `COMPROVANTE_PDF`, `COMPROVANTE_ASSINATURA_IMG`, `PMOC_PDF_UPLOAD_MANUAL` [A VALIDAR] | `stored_file.kind` | (inferido); comprovante: AF-10 |
 | `audit_action` | `INSERT`, `UPDATE`, `SOFT_DELETE`, `RESTORE`, `DELETE` | `audit_log.action` | RF-31 |

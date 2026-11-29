@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/server/db";
+import { restricaoViolada } from "@/server/db/errors";
 
 /** MOD-03: único arquivo do módulo `jobs` que fala com o banco. Sempre dentro de `withTransaction`. */
 
@@ -56,4 +57,32 @@ export async function registrarConcluida(
     VALUES (${e.nome}, ${e.iniciadoEm.toISOString()}::timestamptz, clock_timestamp(), ${e.status}, 1,
       ${e.erro}, (extract(epoch FROM clock_timestamp() - ${e.iniciadoEm.toISOString()}::timestamptz) * 1000)::int,
       ${e.itens})`);
+}
+
+/**
+ * 05 §3.9 / 06 OBS-36: `JOB_FALHOU` para cada ADM `ATIVO` (RN-141), uma vez por job. Cada inserção num
+ * savepoint: a repetida viola `notification_dedupe_uq` e só ela é desfeita (a RLS de `notification` não
+ * deixa o `SISTEMA` ler a linha, então nem `ON CONFLICT` nem `NOT EXISTS` servem).
+ */
+export async function notificarFalha(
+  tx: Tx,
+  n: { titulo: string; corpo: string; payload: Record<string, unknown>; chave: string },
+): Promise<number> {
+  const adms = (await tx.execute(sql`SELECT id FROM app_user
+    WHERE role = 'ADM' AND status = 'ATIVO'`)) as unknown as { id: string }[];
+  let criadas = 0;
+  for (const adm of adms) {
+    try {
+      await tx.transaction((sp) =>
+        sp.execute(sql`INSERT INTO notification (recipient_user_id, event_type, title, body,
+          payload, dedupe_key)
+        VALUES (${adm.id}, 'JOB_FALHOU', ${n.titulo}, ${n.corpo},
+          ${JSON.stringify(n.payload)}::jsonb, ${n.chave})`),
+      );
+      criadas++;
+    } catch (e) {
+      if (restricaoViolada(e) !== "notification_dedupe_uq") throw e;
+    }
+  }
+  return criadas;
 }

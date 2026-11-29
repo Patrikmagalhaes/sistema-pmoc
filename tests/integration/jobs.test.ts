@@ -7,8 +7,14 @@
  */
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { cancelarContrato } from "../../src/modules/clientes";
-import { processamentoDiario, ultimasExecucoes } from "../../src/modules/jobs";
-import { agendarProcessamentoDiario, handlersDaFila, processarFila } from "../../src/server/jobs";
+import { notificarFalhaFinal, processamentoDiario, ultimasExecucoes } from "../../src/modules/jobs";
+import {
+  agendarProcessamentoDiario,
+  aoFalharDeVez,
+  enfileirar,
+  handlersDaFila,
+  processarFila,
+} from "../../src/server/jobs";
 import { type AmbienteDeEmissao, prepararEmissao } from "./fixture-emissao";
 import { admCtx, clientCtx, sysCtx, technicianCtx } from "./helpers";
 
@@ -236,5 +242,70 @@ describe("fila sem worker permanente (J-07; S-03)", () => {
     const [n] = (await amb.owner`SELECT count(*)::int AS n FROM pg_stat_activity
       WHERE application_name = 'pmoc-fila'`) as unknown as { n: number }[];
     expect(n?.n).toBe(0);
+  });
+});
+
+describe("falha final de job (05 §3.9; 06 OBS-24, OBS-36)", () => {
+  it("só a última tentativa notifica JOB_FALHOU, a cada ADM ATIVO e uma vez por job", async () => {
+    // Fila de teste criada pelo dono, como a migração faz: 2 tentativas, sem espera entre elas.
+    await amb.comoSistema(
+      (tx) => tx`SELECT pgboss.create_queue('teste_falha', '{"policy":"standard",
+        "retryLimit":1,"retryDelay":0}'::jsonb)`,
+    );
+    const jobId = await enfileirar(appUrl, "teste_falha" as never, {});
+    let chamadas = 0;
+    const handlers = {
+      teste_falha: async () => {
+        chamadas++;
+        throw Object.assign(new Error("detalhe que não pode ir para a tela"), { code: "P0001" });
+      },
+    } as never;
+    const r = await processarFila({
+      connectionString: appUrl,
+      handlers,
+      aoFalharDeVez: aoFalharDeVez(amb.db),
+    });
+    expect(r).toMatchObject({ processados: 0, falhas: 2, motivo: "FILA_VAZIA" });
+    expect(chamadas).toBe(2);
+    const n = (await amb.owner`SELECT recipient_user_id AS para, title, body, entity_type,
+        payload, dedupe_key FROM notification WHERE event_type = 'JOB_FALHOU'`) as unknown as {
+      para: string;
+      title: string;
+      body: string;
+      entity_type: string | null;
+      payload: Record<string, unknown>;
+      dedupe_key: string;
+    }[];
+    expect(n).toEqual([
+      {
+        para: admCtx().userId,
+        title: "Falha em tarefa automática",
+        body: "teste_falha falhou depois de 2 tentativas (código PG_P0001). A próxima execução programada tenta de novo.",
+        entity_type: null,
+        payload: { fila: "teste_falha", jobId, tentativas: 2, codigo: "PG_P0001" },
+        dedupe_key: `job:teste_falha:${jobId}`,
+      },
+    ]);
+    // A mesma falha avisada de novo não duplica (dedupe_key).
+    expect(
+      await notificarFalhaFinal(sysCtx(), amb.deps, {
+        fila: "teste_falha",
+        jobId: jobId as string,
+        tentativas: 2,
+        codigo: "PG_P0001",
+      }),
+    ).toBe(0);
+    const depois = await processarFila({ connectionString: appUrl, handlers });
+    expect(depois).toMatchObject({ processados: 0, falhas: 0 }); // `failed`: não volta à fila
+  });
+
+  it("só o SISTEMA notifica a falha (jobs não têm ação na matriz)", async () => {
+    const e = await notificarFalhaFinal(admCtx(), amb.deps, {
+      fila: "diario",
+      jobId: "x",
+      tentativas: 3,
+      codigo: "ERRO",
+    }).catch((x: unknown) => x);
+    expect((e as { codigo?: string }).codigo).toBe("SEM_PERMISSAO");
   });
 });

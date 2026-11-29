@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
-import { processamentoDiario } from "@/modules/jobs";
+import { type FalhaFinal, notificarFalhaFinal, processamentoDiario } from "@/modules/jobs";
 import { systemContext } from "../context";
 import type { Database } from "../db";
 import type { Env } from "../env";
@@ -47,4 +47,10 @@ export function handlersDaFila(db: Database): Record<Fila, HandlerDeJob> {
       );
     },
   };
+}
+
+/** 05 §3.9 / 06 OBS-36: falha final de um job → `JOB_FALHOU` aos ADMs (como `SISTEMA`). */
+export function aoFalharDeVez(db: Database) {
+  return (f: FalhaFinal) =>
+    notificarFalhaFinal(systemContext(randomUUID(), "Falha final de job (OBS-36)"), { db }, f);
 }

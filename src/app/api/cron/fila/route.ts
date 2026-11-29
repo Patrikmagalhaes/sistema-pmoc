@@ -3,7 +3,7 @@ import { codigoDoErro, registrarChamadaDaFila } from "@/modules/jobs";
 import { systemContext } from "@/server/context";
 import { getDatabase } from "@/server/db";
 import { getEnv } from "@/server/env";
-import { handlersDaFila, processarFila, recusaCron, urlDaFila } from "@/server/jobs";
+import { aoFalharDeVez, handlersDaFila, processarFila, recusaCron, urlDaFila } from "@/server/jobs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +25,7 @@ export async function GET(req: Request) {
     const r = await processarFila({
       connectionString: urlDaFila(env),
       handlers: handlersDaFila(db),
+      aoFalharDeVez: aoFalharDeVez(db),
     });
     await registrarChamadaDaFila(ctx, { db }, { iniciadoEm, ...r, erro: null });
     return Response.json(r);
