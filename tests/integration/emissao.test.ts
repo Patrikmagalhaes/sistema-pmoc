@@ -44,6 +44,7 @@ import { assinarPdfComA1, ErroAssinatura } from "../../src/server/pdf/assinar";
 import { gerarPdfPmoc } from "../../src/server/pdf/pmoc";
 import { type ArmazenamentoLocal, armazenamentoLocal } from "../../src/server/storage";
 import { gerarPkcs12 } from "../fixtures/certificado";
+import { pngDeTeste } from "../fixtures/png";
 import { verificarPades } from "../fixtures/verificar-pades";
 import { textoDasPaginas } from "../pdf/texto";
 import { admCtx, clientCtx, technicianCtx } from "./helpers";
@@ -237,7 +238,7 @@ beforeAll(async () => {
   deps = { db };
 
   // Empresa com logo PNG, RT e certificado A1 do RT (FL-02).
-  const logo = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(32)]);
+  const logo = pngDeTeste();
   const envio = await prepararEnvio(
     admCtx(),
     {

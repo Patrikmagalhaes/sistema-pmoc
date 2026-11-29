@@ -6,6 +6,7 @@ import {
   chaveDoObjeto,
   conferirEnvio,
   FINALIDADES,
+  pngBemFormado,
   SHA256,
 } from "./arquivos";
 
@@ -62,8 +63,42 @@ describe("SEG-50: chave do objeto gerada pelo servidor", () => {
   });
 });
 
+/** PNG 1×1 válido. */
+const PNG_1X1 = Uint8Array.from(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
+
+describe("PNG bem formado (o png-js do @react-pdf trava em PNG malformado)", () => {
+  it("PNG válido, também com bytes depois do IEND", () => {
+    expect(pngBemFormado(PNG_1X1)).toBe(true);
+    expect(pngBemFormado(Uint8Array.from([...PNG_1X1, 1, 2, 3]))).toBe(true);
+  });
+
+  it("assinatura com bytes aleatórios (a amostra que travava a emissão) não passa", () => {
+    const trava = Buffer.from(
+      "89504e470d0a1a0aa372cff22d964d50b5569a397f9a06ddca7b3b55dc3be3c007761fa9eb7a8e53",
+      "hex",
+    );
+    expect(pngBemFormado(Uint8Array.from(trava))).toBe(false);
+  });
+
+  it("cortado, sem IEND, sem IHDR primeiro ou com bloco maior que o arquivo não passa", () => {
+    expect(pngBemFormado(PNG_1X1.slice(0, PNG_1X1.length - 12))).toBe(false); // sem IEND
+    expect(pngBemFormado(PNG_1X1.slice(0, 40))).toBe(false);
+    const semIhdr = Uint8Array.from(PNG_1X1);
+    semIhdr.set([0x58, 0x58, 0x58, 0x58], 12); // tipo do 1º bloco
+    expect(pngBemFormado(semIhdr)).toBe(false);
+    const enorme = Uint8Array.from(PNG_1X1);
+    enorme.set([0xff, 0xff, 0xff, 0xf0], 8); // tamanho do IHDR
+    expect(pngBemFormado(enorme)).toBe(false);
+  });
+});
+
 describe("SEG-53: primeiros bytes conferem com o tipo declarado", () => {
-  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
+  const png = PNG_1X1;
   const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
 
   it("PNG e JPEG verdadeiros conferem", () => {

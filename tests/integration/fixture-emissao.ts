@@ -27,6 +27,7 @@ import { assinarPdfComA1 } from "../../src/server/pdf/assinar";
 import { gerarPdfPmoc } from "../../src/server/pdf/pmoc";
 import { armazenamentoLocal } from "../../src/server/storage";
 import { gerarPkcs12 } from "../fixtures/certificado";
+import { pngDeTeste } from "../fixtures/png";
 import { admCtx } from "./helpers";
 
 const SEGREDO = "segredo-de-teste";
@@ -114,7 +115,7 @@ export async function prepararEmissao(nomeDb: string, agora: Date): Promise<Ambi
   };
 
   // Empresa com logo PNG (obrigatório na criação), RT e certificado A1 do RT (FL-02).
-  const logo = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(32)]);
+  const logo = pngDeTeste();
   const envio = await prepararEnvio(
     admCtx(),
     {

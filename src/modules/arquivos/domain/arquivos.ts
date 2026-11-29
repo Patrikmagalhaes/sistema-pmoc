@@ -49,11 +49,39 @@ export function chaveDoObjeto(f: Finalidade, mime: string, agora: Date, uuid: st
   return `${f.toLowerCase()}/${agora.getUTCFullYear()}/${mes}/${uuid}.${ext}`;
 }
 
-/** SEG-53: os primeiros bytes conferem com o formato declarado. */
+/**
+ * PNG bem formado: assinatura completa, 1º bloco `IHDR` de 13 bytes e blocos encadeados até o `IEND`
+ * sem passar do fim (o que vier depois do `IEND` é ignorado, como no decodificador). O tamanho do
+ * bloco é lido sem sinal e cada passo avança ≥ 12 bytes: a leitura sempre termina. Motivo: o png-js
+ * 2.0.0 do @react-pdf lê esse tamanho com sinal e entra em laço infinito em arquivo malformado, o
+ * que travaria a emissão do PDF até o limite da função.
+ */
+export function pngBemFormado(bytes: Uint8Array): boolean {
+  const ASSINATURA = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (bytes.length < 8 + 25 + 12 || !ASSINATURA.every((b, i) => bytes[i] === b)) return false;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tipo = (p: number) => String.fromCharCode(...bytes.subarray(p, p + 4));
+  let pos = 8;
+  let primeiro = true;
+  while (pos + 12 <= bytes.length) {
+    const tamanho = dv.getUint32(pos); // sem sinal (big-endian)
+    const t = tipo(pos + 4);
+    const proximo = pos + 12 + tamanho;
+    if (proximo > bytes.length) return false;
+    if (primeiro && (t !== "IHDR" || tamanho !== 13)) return false;
+    if (t === "IEND") return true;
+    primeiro = false;
+    pos = proximo;
+  }
+  return false;
+}
+
+/** SEG-53: os primeiros bytes conferem com o formato declarado; PNG também precisa ser bem formado. */
 export function assinaturaConfere(f: Finalidade, mime: string, bytes: Uint8Array): boolean {
   const r: RegraFinalidade = FINALIDADES[f];
   const a = r.tipos[mime]?.assinatura;
-  return Boolean(a) && (a ?? []).every((b, i) => bytes[i] === b);
+  if (!a?.every((b, i) => bytes[i] === b)) return false;
+  return mime === "image/png" ? pngBemFormado(bytes) : true;
 }
 
 /** Arquivos gerados no servidor (sem envio pelo navegador), por `file_kind` (03 `stored_file`). */

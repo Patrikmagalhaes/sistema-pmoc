@@ -24,6 +24,7 @@ import { chaveDeBase64, decifrar } from "../../src/server/crypto";
 import { createDatabase, type Database } from "../../src/server/db";
 import { type ArmazenamentoLocal, armazenamentoLocal } from "../../src/server/storage";
 import { gerarPkcs12 } from "../fixtures/certificado";
+import { pngDeTeste } from "../fixtures/png";
 import { admCtx, clientCtx, technicianCtx } from "./helpers";
 
 const NOME_DB = "pmoc_empresa";
@@ -100,8 +101,8 @@ const dadosRt = {
   endereco,
 };
 
-/** PNG mínimo (assinatura `89 50 4E 47`, SEG-53) e conteúdo aleatório para o hash mudar. */
-const png = () => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(32)]);
+/** PNG válido com bytes aleatórios depois do IEND, para o hash mudar (SEG-53). */
+const png = pngDeTeste;
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const tokenDaUrl = (url: string) => new URL(url, "http://x").searchParams.get("t") ?? "";
 
