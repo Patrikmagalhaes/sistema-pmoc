@@ -266,6 +266,17 @@ const ACTIONS: Record<string, Caso> = {
     arquivo: "tests/integration/acesso.test.ts",
     teste: "lista as próprias sessões, encerra uma e depois todas as outras (SEG-13)",
   },
+  // Notificações (TL-010): todo perfil, só sobre as próprias (RN-107, RN-162)
+  "notificacoes#abrirNotificacaoAction": {
+    tipo: "PROPRIO_USUARIO",
+    arquivo: "tests/integration/notificacoes.test.ts",
+    teste: "RN-162: a notificação de outro usuário é como se não existisse e continua não lida",
+  },
+  "notificacoes#marcarTodasComoLidasAction": {
+    tipo: "PROPRIO_USUARIO",
+    arquivo: "tests/integration/notificacoes.test.ts",
+    teste: "DFT-13: marcar todas como lidas só alcança as do próprio usuário; filtro Não lidas",
+  },
   // Definir senha (TL-003): sem sessão; o token do link é a autorização
   "senha/definir#definirSenhaAction": {
     tipo: "SEM_SESSAO",
@@ -313,6 +324,13 @@ const ROTAS: Record<string, Caso> = {
     tipo: "SEM_SESSAO",
     arquivo: "tests/integration/jobs.test.ts",
     teste: "só o SISTEMA executa; ADM, TECNICO e CLIENTE recebem SEM_PERMISSAO",
+  },
+  // Contador do sino (TL-010; DFT-14): só as não lidas do próprio usuário
+  notificacoes: {
+    tipo: "PROPRIO_USUARIO",
+    arquivo: "tests/integration/notificacoes.test.ts",
+    teste:
+      "cada usuário vê só as próprias, da mais recente à mais antiga, com o total de não lidas",
   },
   // Better Auth (AF-04): login, senha e segundo fator, cobertos pelo S-04 e pelos testes de acesso
   "auth/[...all]": {

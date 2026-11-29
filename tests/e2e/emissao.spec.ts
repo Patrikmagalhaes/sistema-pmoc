@@ -161,4 +161,11 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
       new URL(original).pathname,
     );
   });
+
+  await test.step("TL-010: o sino leva à central de notificações (FL-19)", async () => {
+    await page.getByRole("link", { name: /^Notificações/ }).click();
+    await expect(page).toHaveURL(/\/adm\/notificacoes$/);
+    await expect(page.getByRole("heading", { name: "Notificações", level: 1 })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Não lidas" })).toBeVisible();
+  });
 });

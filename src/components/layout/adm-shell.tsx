@@ -17,6 +17,7 @@ import { Logo } from "@/components/brand/logo";
 import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { VERSAO_APP } from "@/lib/versao-app";
+import { Sino } from "./sino";
 import { UserMenu } from "./user-menu";
 
 type Item = { href: string; rotulo: string; icone: LucideIcon; exato?: boolean };
@@ -69,10 +70,13 @@ function ativo(pathname: string, i: Item) {
 export function AdmShell({
   nome,
   perfil,
+  naoLidas,
   children,
 }: {
   nome: string;
   perfil: string;
+  /** Contador inicial do sino (FL-19 passo 2). */
+  naoLidas: number;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -198,7 +202,10 @@ export function AdmShell({
               <Logo />
             </Link>
           </div>
-          <UserMenu nome={nome} perfil={perfil} />
+          <div className="flex items-center gap-2">
+            <Sino href="/adm/notificacoes" inicial={naoLidas} />
+            <UserMenu nome={nome} perfil={perfil} />
+          </div>
         </header>
 
         <main

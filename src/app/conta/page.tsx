@@ -9,8 +9,11 @@ import { Page, PageHeader } from "@/components/ui/page-header";
 import { formatarData, ROTULO_PERFIL } from "@/lib/formato";
 import { minhaConta, minhasSessoes, segundoFatorAtivoDesde } from "@/modules/acesso";
 import { listarClientesParaSelecao } from "@/modules/clientes";
+import { contarNaoLidas } from "@/modules/notificacoes";
 import { getAuth } from "@/server/auth";
 import { exigirArea } from "@/server/auth/sessao";
+import type { RequestContext } from "@/server/context";
+import { getDatabase } from "@/server/db";
 import { getEnv } from "@/server/env";
 import { DadosForm } from "./dados-form";
 import { SenhaForm } from "./senha-form";
@@ -92,24 +95,28 @@ export default async function MinhaContaPage() {
   );
 
   return (
-    <Moldura perfil={u.perfil} nome={u.nome}>
+    <Moldura perfil={u.perfil} nome={u.nome} ctx={s.ctx}>
       {conteudo}
     </Moldura>
   );
 }
 
-function Moldura({
+async function Moldura({
   perfil,
   nome,
+  ctx,
   children,
 }: {
   perfil: keyof typeof ROTULO_PERFIL;
   nome: string;
+  ctx: RequestContext;
   children: ReactNode;
 }) {
+  // Sino da moldura (FL-19): o contador inicial vem do servidor.
+  const naoLidas = await contarNaoLidas(ctx, { db: getDatabase() });
   if (perfil === "ADM")
     return (
-      <AdmShell nome={nome} perfil={ROTULO_PERFIL.ADM}>
+      <AdmShell nome={nome} perfil={ROTULO_PERFIL.ADM} naoLidas={naoLidas}>
         {children}
       </AdmShell>
     );
@@ -119,6 +126,10 @@ function Moldura({
       nome={nome}
       perfil={ROTULO_PERFIL[perfil]}
       largura={perfil === "CLIENTE" ? "portal" : "pwa"}
+      notificacoes={{
+        href: perfil === "CLIENTE" ? "/cliente/notificacoes" : "/tecnico/notificacoes",
+        naoLidas,
+      }}
     >
       {children}
     </Area>

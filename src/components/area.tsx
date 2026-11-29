@@ -1,25 +1,29 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/brand/logo";
+import { Sino } from "@/components/layout/sino";
 import { UserMenu } from "@/components/layout/user-menu";
 import { cn } from "@/lib/cn";
 
 /**
  * Moldura das áreas do cliente (§4.1.2, `content-portal`) e do técnico (§4.1.3, `content-pwa`).
  * Os itens de menu e a barra inferior entram com as telas de cada área (doc 07); por ora só logo,
- * nome da área e menu do usuário.
+ * nome da área, sino (TL-010) e menu do usuário.
  */
 export function Area({
   titulo,
   nome,
   perfil,
   largura,
+  notificacoes,
   children,
 }: {
   titulo: string;
   nome: string;
   perfil: string;
   largura: "portal" | "pwa";
+  /** Sino da área (FL-19): TL-010 e o contador inicial. */
+  notificacoes: { href: string; naoLidas: number };
   children: ReactNode;
 }) {
   const conteudo = largura === "portal" ? "max-w-content-portal" : "max-w-content-pwa";
@@ -43,7 +47,10 @@ export function Area({
             <Logo />
             <span className="text-body-strong text-text-muted">{titulo}</span>
           </Link>
-          <UserMenu nome={nome} perfil={perfil} />
+          <div className="flex items-center gap-2">
+            <Sino href={notificacoes.href} inicial={notificacoes.naoLidas} />
+            <UserMenu nome={nome} perfil={perfil} />
+          </div>
         </div>
       </header>
       <main
