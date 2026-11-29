@@ -322,6 +322,8 @@ export interface FiltrosDaAgenda {
 
 export interface LinhaDaAgenda {
   id: string;
+  rowVersion: number;
+  tecnicoId: string | null;
   estado: EstadoVisita;
   data: string | null;
   horario: string | null;
@@ -368,7 +370,8 @@ export async function listarAgenda(
       n: number;
     }
   ).n;
-  const r = await tx.execute(sql`SELECT v.id, v.status AS estado,
+  const r = await tx.execute(sql`SELECT v.id, v.row_version AS "rowVersion",
+      v.technician_user_id AS "tecnicoId", v.status AS estado,
       to_char(v.scheduled_date, 'YYYY-MM-DD') AS data,
       to_char(v.scheduled_time, 'HH24:MI') AS horario,
       s.id AS "localId", s.code AS "localCodigo", s.name AS "localNome",

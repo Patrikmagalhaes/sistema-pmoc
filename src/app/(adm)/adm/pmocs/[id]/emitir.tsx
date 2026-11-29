@@ -1,5 +1,5 @@
 "use client";
-import { Download, FileSignature } from "lucide-react";
+import { CalendarDays, Download, FileSignature } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -135,10 +135,17 @@ export function EmitirPmoc({
       );
     }
     if (estado.tipo === "CONCLUIDO") {
-      // "Ir para agenda" chega com a TL-130 (Etapa 5).
+      // FL-08 passo 12: "Ir para agenda" abre a TL-130 filtrada pelo local.
       return (
         <>
           <Button onClick={fechar}>Fechar</Button>
+          <a
+            href={`/adm/agenda?local=${localId}`}
+            className={buttonClasses({ variant: "secondary" })}
+          >
+            <CalendarDays size={20} aria-hidden="true" />
+            Ir para agenda
+          </a>
           <a
             href={`/api/arquivos/${estado.arquivoId}`}
             target="_blank"

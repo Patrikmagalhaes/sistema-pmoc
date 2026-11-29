@@ -37,7 +37,9 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
   page,
   browser,
 }) => {
-  test.setTimeout(300_000); // PDF gerado e assinado de forma síncrona, com `next dev` compilando
+  // PDF gerado e assinado de forma síncrona, e a agenda depois, com `next dev` compilando cada rota.
+  test.setTimeout(420_000);
+  let tecnico = "";
   const demo = JSON.parse(readFileSync(E2E.demoFile, "utf8")) as DadosDeDemo;
   await entrarAtivandoSegundoFator(page);
 
@@ -59,6 +61,10 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
 
   const href = (await dialogo.getByRole("link", { name: "Baixar PDF" }).getAttribute("href")) ?? "";
   expect(href).toMatch(/^\/api\/arquivos\/[0-9a-f-]{36}$/);
+  // FL-08 passo 12: "Ir para agenda" abre a TL-130 filtrada pelo local.
+  const agenda =
+    (await dialogo.getByRole("link", { name: "Ir para agenda" }).getAttribute("href")) ?? "";
+  expect(agenda).toMatch(/^\/adm\/agenda\?local=[0-9a-f-]{36}$/);
 
   let codigo = "";
   await test.step("RN-171: o PDF assinado é servido ao ADM, com o código de verificação impresso", async () => {
@@ -97,5 +103,46 @@ test("FL-08: emite o PMOC, baixa o PDF assinado e o código confere na verifica�
     } finally {
       await anonimo.close();
     }
+  });
+
+  await test.step("FL-10 e RN-060: as visitas da emissão aparecem na agenda e podem ser agendadas", async () => {
+    await page.goto(agenda);
+    const tabela = page.getByRole("table", { name: "Visitas" });
+    await expect(tabela.locator("tbody tr")).toHaveCount(12); // contrato de 12 meses
+    const linha = tabela.locator("tbody tr").first();
+    await expect(linha).toContainText("A agendar");
+    // Data dentro do mês de referência da visita (sem o aviso RN-072).
+    const mes = /(\d{2})\/(\d{4})/.exec((await linha.textContent()) ?? "");
+    const data = `${mes?.[2]}-${mes?.[1]}-15`;
+    await linha.getByRole("button", { name: "Agendar" }).click();
+    const d = page.getByRole("dialog");
+    await expect(d.getByRole("heading", { name: "Agendar visita" })).toBeVisible();
+    await d.getByLabel("Data").fill(data);
+    await d.getByLabel("Horário").fill("09:00");
+    // O primeiro técnico ativo (o acesso.spec renomeia o técnico de E2E na TL-005).
+    const campo = d.getByLabel("Técnico");
+    await campo.selectOption({ index: 1 });
+    tecnico = (await campo.locator("option:checked").textContent()) ?? "";
+    expect(tecnico).not.toBe("");
+    await d.getByRole("button", { name: "Agendar", exact: true }).click();
+    await expect(page.getByText("Visita agendada.")).toBeVisible();
+    await expect(linha).toContainText("Agendada");
+    await expect(linha).toContainText(tecnico);
+  });
+
+  await test.step("TL-131: a visita mostra itens e o histórico do agendamento (RN-070)", async () => {
+    await page
+      .getByRole("table", { name: "Visitas" })
+      .locator("tbody tr")
+      .first()
+      .getByRole("link")
+      .click();
+    await expect(page).toHaveURL(/\/adm\/visitas\/[0-9a-f-]{36}$/);
+    await expect(
+      page.getByRole("table", { name: "Itens da visita" }).locator("tbody tr"),
+    ).not.toHaveCount(0);
+    await expect(page.getByText("Visita agendada", { exact: true })).toBeVisible();
+    await expect(page.getByText(`Técnico: de — para ${tecnico}`)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remarcar" })).toBeVisible();
   });
 });

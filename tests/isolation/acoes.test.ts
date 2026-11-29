@@ -74,6 +74,12 @@ import {
   restaurarAtividadeDoPlano,
   verificarEmissao,
 } from "../../src/modules/pmoc";
+import {
+  agendarVisita,
+  cancelarVisita,
+  listarAgenda,
+  obterVisita,
+} from "../../src/modules/visitas";
 import type { RequestContext } from "../../src/server/context";
 import { appDatabase, clientCtx, ensureSeed, SEED, technicianCtx } from "../integration/helpers";
 
@@ -181,6 +187,15 @@ const ACTIONS: Record<string, Caso> = {
   "adm/pmocs#incluirNovaAction": soAdm((c) =>
     incluirAtividadeNova(c, { pmocId: S.pmocBId } as never, d),
   ),
+  // Agenda (TL-130, TL-131; FL-10)
+  "adm/visitas#agendarVisitaAction": soAdm((c) =>
+    agendarVisita(
+      c,
+      { id: S.visitBId, ...v, data: "2026-12-01", tecnicoId: S.technicianUserId },
+      d,
+    ),
+  ),
+  "adm/visitas#cancelarVisitaAction": soAdm((c) => cancelarVisita(c, { id: S.visitBId, ...v }, d)),
   // Biblioteca (TL-104, TL-105)
   "adm/tipos#criarTipoAction": soAdm((c) => criarTipo(c, nada, d)),
   "adm/tipos#atualizarTipoAction": soAdm((c) =>
@@ -392,8 +407,17 @@ describe("CLIENTE A pedindo dado do B recebe null, que a tela devolve como 404 (
     ["equipamentos do local", () => listarEquipamentosDoLocal(a(), S.siteBId, {}, d)],
     ["equipamento", () => obterEquipamento(a(), S.equipmentBId, d)],
     ["PMOC", () => obterPmoc(a(), S.pmocBId, d)],
+    ["visita", () => obterVisita(a(), S.visitBId, d)],
   ])("%s", async (_o, ler) => {
     expect(await ler()).toBeNull();
+  });
+
+  it("a agenda (TL-130) é só do ADM", async () => {
+    const erro = await listarAgenda(a(), {}, d).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect((erro as { codigo?: string } | null)?.codigo).toBe("SEM_PERMISSAO");
   });
 
   it("a lista de clientes é só do ADM", async () => {

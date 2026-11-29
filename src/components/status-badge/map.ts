@@ -1,21 +1,29 @@
 import {
+  AlertTriangle,
   Archive,
   Ban,
+  CalendarCheck,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Circle,
+  Clock,
   FileCheck,
   FileClock,
   FilePen,
   type LucideIcon,
+  Minus,
+  Play,
   ShieldAlert,
   ShieldCheck,
   ShieldX,
+  X,
 } from "lucide-react";
 
 /**
  * Tabela central de estados (doc 08 §2.3). Rótulos do doc 04 §1.5; o chamador nunca passa cor.
- * Só os enums que as telas atuais exibem; os demais (visita, ocorrência, relatório) entram com as
- * telas deles, nesta mesma tabela.
+ * Só os enums que as telas atuais exibem; os demais (relatório) entram com as telas deles, nesta
+ * mesma tabela.
  */
 export type TomEstado = "neutral" | "info" | "success" | "warning" | "danger" | "brand";
 export type EntradaEstado = { rotulo: string; tom: TomEstado; icone: LucideIcon };
@@ -41,6 +49,24 @@ export const ESTADOS = {
     AGUARDANDO_ASSINATURA: { rotulo: "Aguardando assinatura", tom: "warning", icone: FileClock },
     ASSINADO_CLIENTE: { rotulo: "Assinado", tom: "success", icone: FileCheck },
     SUBSTITUIDA: { rotulo: "Substituída", tom: "neutral", icone: Archive },
+  },
+  visita: {
+    A_AGENDAR: { rotulo: "A agendar", tom: "neutral", icone: CalendarClock },
+    AGENDADA: { rotulo: "Agendada", tom: "info", icone: CalendarCheck },
+    EM_ANDAMENTO: { rotulo: "Em andamento", tom: "brand", icone: Play },
+    REGISTRADA: { rotulo: "Registrada", tom: "success", icone: CheckCircle2 },
+    CANCELADA: { rotulo: "Cancelada", tom: "neutral", icone: Ban },
+  },
+  /** Derivado (RN-109): etiqueta adicional, não substitui o estado. */
+  visitaAtrasada: {
+    ATRASADA: { rotulo: "Atrasada", tom: "danger", icone: AlertTriangle },
+  },
+  ocorrencia: {
+    NAO_PREVISTA: { rotulo: "Ø", tom: "neutral", icone: Minus },
+    PREVISTA: { rotulo: "Prevista", tom: "neutral", icone: Circle },
+    PENDENTE: { rotulo: "Pendente", tom: "warning", icone: Clock },
+    OK: { rotulo: "OK", tom: "success", icone: Check },
+    NOK: { rotulo: "NOK", tom: "danger", icone: X },
   },
   certificado: {
     VALIDO: { rotulo: "Válido", tom: "success", icone: ShieldCheck },

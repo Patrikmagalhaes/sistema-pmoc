@@ -2,6 +2,7 @@
 import {
   Briefcase,
   Building2,
+  CalendarDays,
   LayoutDashboard,
   Library,
   type LucideIcon,
@@ -23,12 +24,16 @@ type Grupo = { titulo?: string; itens: Item[] };
 
 /**
  * Menu do ADM (doc 08 §4.2.1), na ordem e nos grupos do doc. Só entram as telas que já existem
- * (Agenda TL-130 e Pedidos de titular TL-140 chegam nas etapas delas, doc 07). Local, equipamento,
- * contrato e PMOC não têm item: a entrada é por contexto (Cliente › Local).
+ * (Pedidos de titular TL-140 chega na etapa dele, doc 07). Local, equipamento, contrato e PMOC não
+ * têm item: a entrada é por contexto (Cliente › Local); a Visita (TL-131), pela Agenda.
  */
 const MENU: Grupo[] = [
   {
     itens: [{ href: "/adm", rotulo: "Painel de pendências", icone: LayoutDashboard, exato: true }],
+  },
+  {
+    titulo: "Operação",
+    itens: [{ href: "/adm/agenda", rotulo: "Agenda", icone: CalendarDays }],
   },
   {
     titulo: "Cadastros",
@@ -47,6 +52,7 @@ const MENU: Grupo[] = [
 /** Telas sem item próprio acendem o item de onde se chega a elas (Cliente › Local › …). */
 const CONTEXTO: [RegExp, string][] = [
   [/^\/adm\/(locais|equipamentos|contratos|pmocs)/, "/adm/clientes"],
+  [/^\/adm\/visitas/, "/adm/agenda"],
 ];
 
 function ativo(pathname: string, i: Item) {
