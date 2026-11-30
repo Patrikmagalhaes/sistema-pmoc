@@ -41,8 +41,17 @@ export interface ArquivosDeps {
   segredo: string;
 }
 
-/** Quem pode enviar e ler cada finalidade (RF-03). */
-const PERMISSAO: Record<Finalidade, "empresa.gerenciar"> = { LOGO_EMPRESA: "empresa.gerenciar" };
+/**
+ * Quem pode enviar cada finalidade pelo envio genérico (RF-03). Finalidade sem entrada (FOTO) só é
+ * enviada pelo módulo dono, que confere a permissão no recurso (ex.: a visita) e chama as funções
+ * `...Autorizado`.
+ */
+const PERMISSAO: Partial<Record<Finalidade, "empresa.gerenciar">> = {
+  LOGO_EMPRESA: "empresa.gerenciar",
+};
+
+const semPermissao = () =>
+  new ErroArquivos("SEM_PERMISSAO", "Sem permissão para enviar este arquivo.");
 
 const ehUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 
@@ -106,9 +115,24 @@ export async function prepararEnvio(
   if (!(input.finalidade in FINALIDADES)) {
     throw new ErroArquivos("VALIDACAO", "Finalidade de arquivo desconhecida.");
   }
-  if (!can(ctx, PERMISSAO[input.finalidade])) {
-    throw new ErroArquivos("SEM_PERMISSAO", "Sem permissão para enviar este arquivo.");
-  }
+  const acao = PERMISSAO[input.finalidade];
+  if (!acao || !can(ctx, acao)) throw semPermissao();
+  return prepararEnvioAutorizado(ctx, input, deps, agora);
+}
+
+/** `prepararEnvio` sem a permissão: quem chama já conferiu no recurso dono do arquivo. */
+export async function prepararEnvioAutorizado(
+  ctx: RequestContext,
+  input: {
+    finalidade: Finalidade;
+    nome: string | null;
+    mime: string;
+    tamanho: number;
+    sha256: string;
+  },
+  deps: ArquivosDeps,
+  agora = new Date(),
+): Promise<PreparoEnvio> {
   const problema = conferirEnvio(input.finalidade, input.mime, input.tamanho);
   if (problema) throw new ErroArquivos("VALIDACAO", problema, "arquivo");
   if (!SHA256.test(input.sha256))
@@ -147,6 +171,24 @@ export async function confirmarEnvioNaTransacao(
   deps: ArquivosDeps,
   agora = new Date(),
 ): Promise<{ id: string }> {
+  const acao = PERMISSAO[finalidade];
+  if (!acao || !can(ctx, acao)) throw semPermissao();
+  return confirmarEnvioAutorizadoNaTransacao(tx, ctx, comprovante, finalidade, null, deps, agora);
+}
+
+/**
+ * `confirmarEnvioNaTransacao` sem a permissão (quem chama já conferiu) e com o cliente dono do
+ * arquivo, tirado do documento de origem (AF-06; SEG-22).
+ */
+export async function confirmarEnvioAutorizadoNaTransacao(
+  tx: Tx,
+  ctx: RequestContext,
+  comprovante: string,
+  finalidade: Finalidade,
+  clienteId: string | null,
+  deps: ArquivosDeps,
+  agora = new Date(),
+): Promise<{ id: string }> {
   const c = lerComprovante(deps.segredo, comprovante);
   if (!c || c.f !== finalidade || c.u !== ctx.userId || agora.getTime() > c.e) {
     throw new ErroArquivos(
@@ -154,9 +196,6 @@ export async function confirmarEnvioNaTransacao(
       "Envio inválido ou expirado. Escolha o arquivo de novo.",
       "arquivo",
     );
-  }
-  if (!can(ctx, PERMISSAO[c.f])) {
-    throw new ErroArquivos("SEM_PERMISSAO", "Sem permissão para enviar este arquivo.");
   }
   const bytes = await deps.armazenamento.ler(c.k);
   if (!bytes) {
@@ -172,7 +211,7 @@ export async function confirmarEnvioNaTransacao(
   }
   const id = await repo.inserirArquivo(tx, {
     kind: c.f,
-    clienteId: null,
+    clienteId,
     chave: c.k,
     nomeOriginal: c.o,
     mime: c.m,
@@ -190,7 +229,7 @@ export async function confirmarEnvioNaTransacao(
  *   emitido (RN-009), então RN-147 já vale.
  */
 const LEITURA: Readonly<Record<string, "empresa.gerenciar" | "pmoc.ler">> = {
-  LOGO_EMPRESA: PERMISSAO.LOGO_EMPRESA,
+  LOGO_EMPRESA: "empresa.gerenciar",
   PMOC_PDF: "pmoc.ler",
 };
 

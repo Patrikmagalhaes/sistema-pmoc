@@ -345,6 +345,16 @@ const ROTAS: Record<string, Caso> = {
     arquivo: "tests/integration/sync.test.ts",
     teste: "B13: o técnico B não vê na agenda nem grava na visita que nunca foi dele (404)",
   },
+  "sync/v1/photos/upload-url": {
+    tipo: "VISITA_DO_TECNICO",
+    arquivo: "tests/integration/sync.test.ts",
+    teste: "B13: o técnico B não prepara foto na visita do A (404)",
+  },
+  "sync/v1/photos/confirm": {
+    tipo: "VISITA_DO_TECNICO",
+    arquivo: "tests/integration/sync.test.ts",
+    teste: "B13: o técnico B não confirma foto na visita do A, nem com envio válido do A (404)",
+  },
   "sync/v1/push": {
     tipo: "VISITA_DO_TECNICO",
     arquivo: "tests/integration/sync.test.ts",

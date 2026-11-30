@@ -120,3 +120,20 @@ describe("hash do arquivo", () => {
     expect(SHA256.test("a".repeat(63))).toBe(false);
   });
 });
+
+describe("RN-185 / SEG-51 a SEG-53: foto da visita", () => {
+  it("JPEG, PNG e WebP até 10 MB; HEIC não", () => {
+    for (const t of ["image/jpeg", "image/png", "image/webp"]) {
+      expect(conferirEnvio("FOTO", t, 10 * 1024 * 1024)).toBeNull();
+    }
+    expect(conferirEnvio("FOTO", "image/heic", 10)).toBe(FINALIDADES.FOTO.mensagem);
+    expect(conferirEnvio("FOTO", "image/jpeg", 10 * 1024 * 1024 + 1)).not.toBeNull();
+  });
+
+  it("WebP confere RIFF e WEBP", () => {
+    const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+    expect(assinaturaConfere("FOTO", "image/webp", webp)).toBe(true);
+    const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]);
+    expect(assinaturaConfere("FOTO", "image/webp", wav)).toBe(false);
+  });
+});

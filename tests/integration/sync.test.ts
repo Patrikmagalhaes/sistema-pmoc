@@ -4,17 +4,20 @@
  * as rotas `/api/sync/v1/*` fazem depois de conferir sessão e cabeçalhos (`src/server/sync.ts`).
  * Cada cenário tem PMOC próprio: a visita do mês 1 (novembro) é a que o técnico executa.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   baixarAgenda,
   type Cabecalhos,
+  confirmarFoto,
   ErroExecucao,
   enviarOperacoes,
+  prepararFoto,
   type ResultadoDaOperacao,
 } from "../../src/modules/execucao";
 import { agendarVisita, cancelarVisita } from "../../src/modules/visitas";
 import { buildContext } from "../../src/server/context";
+import type { ArmazenamentoLocal } from "../../src/server/storage";
 import { type AmbienteDeEmissao, prepararEmissao } from "./fixture-emissao";
 import { admCtx } from "./helpers";
 
@@ -431,5 +434,167 @@ describe("isolamento entre técnicos (B13; RN-162, RN-165)", () => {
       amb.deps,
     ).catch((e: unknown) => e);
     expect((erro as ErroExecucao).codigo).toBe("SEM_PERMISSAO");
+  });
+});
+
+describe("fotos: photos/upload-url e photos/confirm (05 §6.4; RN-185; SEG-50, SEG-53)", () => {
+  let c: Cenario;
+  const armazenamento = () => amb.arquivos.armazenamento as ArmazenamentoLocal;
+  const jpeg = (n = 2048) => {
+    const b = randomBytes(n);
+    b.set([0xff, 0xd8, 0xff, 0xe0]);
+    return b;
+  };
+  const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+  const depsFoto = () => ({ db: amb.db, arquivos: amb.arquivos });
+
+  async function preparar(tecnico: string, cen: Cenario, bytes: Uint8Array, fotoId = randomUUID()) {
+    const r = await prepararFoto(
+      ctxDe(tecnico),
+      cabDe(),
+      {
+        visitaId: cen.visitaId,
+        fotoId,
+        equipamentoId: cen.equipamentoId,
+        tipo: "image/jpeg",
+        tamanho: bytes.length,
+        sha256: sha(bytes),
+      },
+      depsFoto(),
+    );
+    return { fotoId, r };
+  }
+
+  const confirmacao = (cen: Cenario, fotoId: string, comprovante: string, chave = randomUUID()) =>
+    op(cen, {
+      operacao: "photo.create",
+      chave,
+      dados: {
+        id: fotoId,
+        equipamentoId: cen.equipamentoId,
+        ocorrenciaId: cen.oc.foto,
+        legenda: " Placa ",
+        capturadaEm: "2026-11-20T09:05:00-03:00",
+        comprovante,
+      },
+    });
+
+  async function enviarFoto(cen: Cenario, bytes = jpeg()) {
+    const { fotoId, r } = await preparar(t1, cen, bytes);
+    const { url, comprovante } = r as { url: string; comprovante: string };
+    const token = new URL(url, "http://x").searchParams.get("t") ?? "";
+    expect(await armazenamento().receber(token, bytes, "image/jpeg")).toBe("OK");
+    return { fotoId, comprovante };
+  }
+
+  beforeAll(async () => {
+    c = await cenario(t1);
+    await enviar(t1, [iniciar(c)]);
+  }, 60_000);
+
+  it("RN-185: a foto enviada vira stored_file do cliente e photo; repetir não duplica", async () => {
+    const { fotoId, comprovante } = await enviarFoto(c);
+    const o = confirmacao(c, fotoId, comprovante);
+    const a = await confirmarFoto(ctxDe(t1), cabDe(), o, depsFoto());
+    expect(a).toMatchObject({ status: "ok", duplicada: false });
+    const [f] = await amb.owner`SELECT p.occurrence_id, p.caption, p.captured_at, s.kind,
+        s.client_id = v.client_id AS "doCliente"
+      FROM photo p JOIN stored_file s ON s.id = p.file_id JOIN visit v ON v.id = p.visit_id
+      WHERE p.id = ${fotoId}`;
+    expect(f).toMatchObject({
+      occurrence_id: c.oc.foto,
+      caption: "Placa",
+      kind: "FOTO",
+      doCliente: true,
+    });
+    expect(f?.captured_at?.toISOString()).toBe("2026-11-20T12:05:00.000Z");
+
+    expect(await confirmarFoto(ctxDe(t1), cabDe(), o, depsFoto())).toMatchObject({
+      status: "ok",
+      duplicada: true,
+    });
+    const { r } = await preparar(t1, c, jpeg(), fotoId);
+    expect(r).toEqual({ jaConfirmada: true });
+  });
+
+  it("foto que não chegou ou chegou diferente: erro, e nada é gravado", async () => {
+    const bytes = jpeg();
+    const { fotoId, r } = await preparar(t1, c, bytes);
+    const { comprovante } = r as { comprovante: string };
+    expect(
+      await confirmarFoto(ctxDe(t1), cabDe(), confirmacao(c, fotoId, comprovante), depsFoto()),
+    ).toMatchObject({
+      status: "erro",
+      codigo: "FOTO_NAO_RECEBIDA",
+    });
+
+    const { url } = r as { url: string };
+    const outro = jpeg(bytes.length);
+    const token = new URL(url, "http://x").searchParams.get("t") ?? "";
+    expect(await armazenamento().receber(token, outro, "image/jpeg")).toBe("OK");
+    expect(
+      await confirmarFoto(ctxDe(t1), cabDe(), confirmacao(c, fotoId, comprovante), depsFoto()),
+    ).toMatchObject({
+      status: "erro",
+      codigo: "FOTO_DIVERGENTE",
+    });
+    const n = await amb.owner`SELECT count(*)::int AS n FROM photo WHERE id = ${fotoId}`;
+    expect(n[0]?.n).toBe(0);
+  });
+
+  it("E-11.11 e RN-185: limite de 10 por equipamento e HEIC recusados no preparo", async () => {
+    const cen = await cenario(t1);
+    await enviar(t1, [iniciar(cen)]);
+    for (let i = 0; i < 10; i++) {
+      const { fotoId, comprovante } = await enviarFoto(cen);
+      const r = await confirmarFoto(
+        ctxDe(t1),
+        cabDe(),
+        confirmacao(cen, fotoId, comprovante),
+        depsFoto(),
+      );
+      expect(r.status).toBe("ok");
+    }
+    const erro = await preparar(t1, cen, jpeg()).catch((e: unknown) => e);
+    expect(erro).toMatchObject({
+      codigo: "FOTO_RECUSADA",
+      message: "Limite de 10 fotos por equipamento.",
+    });
+    const heic = await prepararFoto(
+      ctxDe(t1),
+      cabDe(),
+      {
+        visitaId: c.visitaId,
+        fotoId: randomUUID(),
+        equipamentoId: c.equipamentoId,
+        tipo: "image/heic",
+        tamanho: 10,
+        sha256: "0".repeat(64),
+      },
+      depsFoto(),
+    ).catch((e: unknown) => e);
+    expect(heic).toMatchObject({ message: "Formato de foto não aceito. Use a câmera pelo app." });
+  });
+
+  it("B13: o técnico B não prepara foto na visita do A (404)", async () => {
+    const erro = await preparar(t2, c, jpeg()).catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(ErroExecucao);
+    expect((erro as ErroExecucao).codigo).toBe("NAO_ENCONTRADA");
+  });
+
+  it("B13: o técnico B não confirma foto na visita do A, nem com envio válido do A (404)", async () => {
+    const { fotoId, comprovante } = await enviarFoto(c);
+    const r = await confirmarFoto(
+      ctxDe(t2),
+      cabDe(),
+      confirmacao(c, fotoId, comprovante),
+      depsFoto(),
+    );
+    expect(r).toMatchObject({ status: "erro", codigo: "NAO_ENCONTRADA" });
+  });
+
+  it("photo.create não entra pelo push (só pela confirmação)", async () => {
+    const [r] = await enviar(t1, [confirmacao(c, randomUUID(), "x")]);
+    expect(r).toMatchObject({ status: "erro", codigo: "DADOS_INVALIDOS" });
   });
 });

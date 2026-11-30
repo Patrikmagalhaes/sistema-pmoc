@@ -273,6 +273,8 @@ export interface VisitaParaSync {
   tecnicoId: string | null;
   data: string | null;
   horario: string | null;
+  /** Dono dos arquivos da visita (AF-06). */
+  clienteId: string;
   /** O técnico da sessão é ou já foi o técnico desta visita (histórico TECNICO, RN-070). */
   foiDoTecnico: boolean;
 }
@@ -284,7 +286,7 @@ export async function visitaParaSync(
   tecnicoId: string,
 ): Promise<VisitaParaSync | null> {
   const r = await tx.execute(sql`SELECT v.id, v.status AS estado,
-      v.technician_user_id AS "tecnicoId",
+      v.technician_user_id AS "tecnicoId", v.client_id AS "clienteId",
       to_char(v.scheduled_date, 'YYYY-MM-DD') AS data,
       to_char(v.scheduled_time, 'HH24:MI') AS horario,
       (v.technician_user_id = ${tecnicoId} OR EXISTS (
@@ -458,4 +460,42 @@ export async function gravarRevisao(
       idempotency_key, operation, payload, base_row_version, reason, applied)
     VALUES (${g.visitaId}, ${g.userId}, ${g.aparelhoId}, ${g.chave}, ${g.operacao},
       ${JSON.stringify(g.payload)}::jsonb, ${g.baseRowVersion}, ${g.motivo}, ${g.aplicado})`);
+}
+
+// ---------------------------------------------------------------- fotos (RN-185)
+
+/** Uma foto com este id já existe (confirmada antes, viva ou excluída). */
+export async function fotoExiste(tx: Tx, fotoId: string): Promise<boolean> {
+  const r = await tx.execute(sql`SELECT 1 FROM photo WHERE id = ${fotoId}`);
+  return r.length > 0;
+}
+
+/** Fotos vivas do equipamento na visita (limite de 10, RN-185). */
+export async function fotosDoEquipamento(
+  tx: Tx,
+  visitaId: string,
+  equipamentoId: string,
+): Promise<number> {
+  const r = await tx.execute(sql`SELECT count(*)::int AS n FROM photo
+    WHERE visit_id = ${visitaId} AND equipment_id = ${equipamentoId} AND deleted_at IS NULL`);
+  return (r[0] as { n: number }).n;
+}
+
+/** `photo` (03 §2.8); `captured_at` é a hora do aparelho (RNF-11; 06 INT-20). */
+export async function inserirFoto(
+  tx: Tx,
+  f: {
+    id: string;
+    visitaId: string;
+    equipamentoId: string;
+    ocorrenciaId: string | null;
+    arquivoId: string;
+    capturadaEm: string | null;
+    legenda: string | null;
+  },
+): Promise<void> {
+  await tx.execute(sql`INSERT INTO photo (id, visit_id, equipment_id, occurrence_id, file_id,
+      captured_at, caption)
+    VALUES (${f.id}, ${f.visitaId}, ${f.equipamentoId}, ${f.ocorrenciaId}, ${f.arquivoId},
+      ${f.capturadaEm}::timestamptz, ${f.legenda})`);
 }

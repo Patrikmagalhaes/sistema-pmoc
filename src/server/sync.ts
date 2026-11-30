@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { compararVersoes, VERSAO_MINIMA_SYNC } from "@/lib/versao-app";
 import { type Cabecalhos, ErroExecucao, type ExecucaoDeps } from "@/modules/execucao";
+import { arquivosDeps } from "./arquivos";
 import { sessaoAtual } from "./auth/sessao";
 import type { RequestContext } from "./context";
 import { getDatabase } from "./db";
@@ -41,7 +42,7 @@ export async function entradaDoSync(
   return {
     ctx: s.ctx,
     cab: { aparelhoId: aparelhoId.data, versao, userAgent: req.headers.get("user-agent") },
-    deps: { db: getDatabase() },
+    deps: { db: getDatabase(), arquivos: arquivosDeps() },
   };
 }
 
@@ -54,3 +55,22 @@ export function respostaDeErro(e: unknown): Response {
 }
 
 export const SEM_CACHE = { "cache-control": "no-store" } as const;
+
+/** Implementação: corpo máximo das chamadas JSON (lote de 100 operações de texto; fotos vão à parte). */
+const CORPO_MAX = 1024 * 1024;
+
+/** Corpo JSON da chamada, ou a resposta de recusa (413 grande demais, 400 JSON inválido). */
+export async function lerJson(req: Request): Promise<unknown> {
+  const texto = await req.text();
+  if (texto.length > CORPO_MAX) {
+    return Response.json({ codigo: "TAMANHO", mensagem: "Envio grande demais." }, { status: 413 });
+  }
+  try {
+    return JSON.parse(texto);
+  } catch {
+    return Response.json(
+      { codigo: "DADOS_INVALIDOS", mensagem: "JSON inválido." },
+      { status: 400 },
+    );
+  }
+}

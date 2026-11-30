@@ -1,9 +1,16 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { problemaNoRascunho } from "@/lib/execucao";
+import { FOTO, MENSAGEM_FOTO, problemaNaFoto, problemaNoRascunho } from "@/lib/execucao";
 import { descreverDispositivo } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
 import { jsonCanonico } from "@/lib/json-canonico";
+import {
+  type ArquivosDeps,
+  confirmarEnvioAutorizadoNaTransacao,
+  ErroArquivos,
+  type PreparoEnvio,
+  prepararEnvioAutorizado,
+} from "@/modules/arquivos";
 import type { RequestContext } from "@/server/context";
 import type { Database, Tx } from "@/server/db";
 import { restricaoViolada } from "@/server/db/errors";
@@ -16,7 +23,13 @@ import {
   resolverConflito,
 } from "./domain/resolveConflict";
 import * as repo from "./repo";
-import { type OperacaoRecebida, operacaoSchema, pushSchema } from "./schemas";
+import {
+  fotoSchema,
+  type OperacaoRecebida,
+  operacaoSchema,
+  prepararFotoSchema,
+  pushSchema,
+} from "./schemas";
 
 /**
  * Sincronização do PWA do técnico (05 §6.4; RF-22; AF-03). Só o perfil `TECNICO` usa estas
@@ -27,6 +40,8 @@ import { type OperacaoRecebida, operacaoSchema, pushSchema } from "./schemas";
 
 export interface ExecucaoDeps {
   db: Database;
+  /** Só para as fotos (05 §6.4 `photos/*`). */
+  arquivos?: ArquivosDeps;
 }
 
 export interface Cabecalhos {
@@ -35,7 +50,12 @@ export interface Cabecalhos {
   userAgent: string | null;
 }
 
-export type CodigoErroExecucao = "SEM_PERMISSAO" | "APARELHO_DE_OUTRO_USUARIO" | "DADOS_INVALIDOS";
+export type CodigoErroExecucao =
+  | "SEM_PERMISSAO"
+  | "APARELHO_DE_OUTRO_USUARIO"
+  | "DADOS_INVALIDOS"
+  | "NAO_ENCONTRADA"
+  | "FOTO_RECUSADA";
 
 export class ErroExecucao extends Error {
   constructor(
@@ -53,7 +73,10 @@ export type CodigoErroDaOperacao =
   | "NAO_ENCONTRADA"
   | "CHAVE_REUTILIZADA"
   | "VISITA_NAO_INICIADA"
-  | "OBSERVACAO_VAZIA";
+  | "OBSERVACAO_VAZIA"
+  | "LIMITE_DE_FOTOS"
+  | "FOTO_NAO_RECEBIDA"
+  | "FOTO_DIVERGENTE";
 
 /** Textos mostrados no app (E-11.2, E-11.14, CF-08; os demais são da UI). */
 export const MENSAGEM_SYNC: Record<CodigoErroDaOperacao | MotivoNaoAplicado, string> = {
@@ -62,6 +85,9 @@ export const MENSAGEM_SYNC: Record<CodigoErroDaOperacao | MotivoNaoAplicado, str
   CHAVE_REUTILIZADA: "Envio repetido com conteúdo diferente. Fale com o escritório.",
   VISITA_NAO_INICIADA: "Inicie a visita antes de registrar.",
   OBSERVACAO_VAZIA: "A observação já enviada não pode ficar vazia.",
+  LIMITE_DE_FOTOS: MENSAGEM_FOTO.LIMITE,
+  FOTO_NAO_RECEBIDA: "A foto não chegou ao servidor. Ela será enviada de novo.",
+  FOTO_DIVERGENTE: "A foto chegou diferente do aparelho. Ela será enviada de novo.",
   VISITA_JA_REGISTRADA: "Esta visita já foi registrada pelo escritório.",
   VISITA_CANCELADA: "Esta visita foi cancelada pelo escritório.",
   VISITA_REATRIBUIDA: "Esta visita não está mais com você.",
@@ -247,7 +273,7 @@ async function aplicarOperacao(
       const visita = await repo.visitaParaSync(tx, op.visitaId, tecnicoId);
       if (!visita?.foiDoTecnico) throw new ErroNaOperacao("NAO_ENCONTRADA"); // RN-162
 
-      const situacao = await situacaoDaOperacao(tx, op);
+      const situacao = await situacaoDaOperacao(tx, op, visita);
       const decisao = resolverConflito({
         operacao: op.operacao,
         usuarioId: tecnicoId,
@@ -255,7 +281,12 @@ async function aplicarOperacao(
         visita,
         ...situacao.entrada,
       });
-      const resultado = await executarDecisao(tx, tecnicoId, aparelhoId, op, decisao, situacao);
+      const resultado = await executarDecisao(
+        { tx, ctx, tecnicoId, aparelhoId, deps },
+        op,
+        decisao,
+        situacao,
+      );
       await repo.responderChave(tx, op.chave, resultado.status === "ok" ? 200 : 409, resultado);
       return resultado;
     });
@@ -280,21 +311,36 @@ async function aplicarOperacao(
   }
 }
 
+/** O que as gravações de uma operação recebem. */
+interface Execucao {
+  tx: Tx;
+  ctx: RequestContext;
+  tecnicoId: string;
+  aparelhoId: string;
+  deps: ExecucaoDeps;
+}
+
 interface Situacao {
+  visita: repo.VisitaParaSync;
   entrada: Pick<EntradaDoConflito, "equipamentoAtivo" | "ocorrencia" | "observacaoExiste">;
   ocorrencia?: repo.OcorrenciaParaSync;
   fotoExiste?: boolean;
 }
 
 /** Estado no servidor de que a regra de conflito precisa; o que nunca foi da visita é 404. */
-async function situacaoDaOperacao(tx: Tx, op: OperacaoRecebida): Promise<Situacao> {
+async function situacaoDaOperacao(
+  tx: Tx,
+  op: OperacaoRecebida,
+  visita: repo.VisitaParaSync,
+): Promise<Situacao> {
   switch (op.operacao) {
     case "visit.start":
-      return { entrada: { equipamentoAtivo: true, observacaoExiste: false } };
+      return { visita, entrada: { equipamentoAtivo: true, observacaoExiste: false } };
     case "occurrence_record.upsert": {
       const o = await repo.ocorrenciaParaSync(tx, op.visitaId, op.dados.ocorrenciaId);
       if (!o) throw new ErroNaOperacao("NAO_ENCONTRADA");
       return {
+        visita,
         entrada: {
           equipamentoAtivo: o.equipamentoAtivo,
           observacaoExiste: false,
@@ -306,11 +352,25 @@ async function situacaoDaOperacao(tx: Tx, op: OperacaoRecebida): Promise<Situaca
     case "visit_equipment_note.upsert": {
       const e = await repo.equipamentoParaSync(tx, op.visitaId, op.dados.equipamentoId);
       if (!e) throw new ErroNaOperacao("NAO_ENCONTRADA");
-      return { entrada: { equipamentoAtivo: e.ativo, observacaoExiste: e.observacaoId !== null } };
+      return {
+        visita,
+        entrada: { equipamentoAtivo: e.ativo, observacaoExiste: e.observacaoId !== null },
+      };
+    }
+    case "photo.create": {
+      const e = await repo.equipamentoParaSync(tx, op.visitaId, op.dados.equipamentoId);
+      if (!e) throw new ErroNaOperacao("NAO_ENCONTRADA");
+      const ocorrencia = op.dados.ocorrenciaId;
+      if (ocorrencia) {
+        const o = await repo.ocorrenciaParaSync(tx, op.visitaId, ocorrencia);
+        if (o?.equipamentoId !== op.dados.equipamentoId) throw new ErroNaOperacao("NAO_ENCONTRADA");
+      }
+      return { visita, entrada: { equipamentoAtivo: e.ativo, observacaoExiste: false } };
     }
     case "photo.delete": {
       const f = await repo.fotoParaSync(tx, op.visitaId, op.dados.fotoId);
       return {
+        visita,
         entrada: { equipamentoAtivo: f?.equipamentoAtivo ?? true, observacaoExiste: false },
         fotoExiste: f !== null,
       };
@@ -319,13 +379,12 @@ async function situacaoDaOperacao(tx: Tx, op: OperacaoRecebida): Promise<Situaca
 }
 
 async function executarDecisao(
-  tx: Tx,
-  tecnicoId: string,
-  aparelhoId: string,
+  x: Execucao,
   op: OperacaoRecebida,
   decisao: Decisao,
   situacao: Situacao,
 ): Promise<ResultadoDaOperacao> {
+  const { tx, tecnicoId, aparelhoId } = x;
   const revisar = (motivo: Parameters<typeof repo.gravarRevisao>[1]["motivo"], aplicado: boolean) =>
     repo.gravarRevisao(tx, {
       visitaId: op.visitaId,
@@ -354,7 +413,7 @@ async function executarDecisao(
     case "JA_FEITO":
       return { chave: op.chave, status: "ok", rowVersion: null, revisao: null, duplicada: false };
     case "APLICAR": {
-      const rowVersion = await aplicar(tx, tecnicoId, op, situacao);
+      const rowVersion = await aplicar(x, op, situacao);
       if (decisao.revisao) await revisar(decisao.revisao, true);
       return {
         chave: op.chave,
@@ -368,11 +427,11 @@ async function executarDecisao(
 }
 
 async function aplicar(
-  tx: Tx,
-  tecnicoId: string,
+  x: Execucao,
   op: OperacaoRecebida,
   situacao: Situacao,
 ): Promise<number | null> {
+  const { tx, tecnicoId } = x;
   switch (op.operacao) {
     case "visit.start":
       return repo.iniciarVisita(tx, op.visitaId, tecnicoId, op.horaAparelho);
@@ -416,5 +475,109 @@ async function aplicar(
     case "photo.delete":
       if (situacao.fotoExiste) await repo.excluirFoto(tx, op.dados.fotoId, tecnicoId);
       return null;
+    case "photo.create":
+      return criarFoto(x, op, situacao.visita);
   }
+}
+
+/** RN-185: foto do equipamento na visita; o arquivo já está no armazenamento (SEG-50, SEG-53). */
+async function criarFoto(
+  x: Execucao,
+  op: Extract<OperacaoRecebida, { operacao: "photo.create" }>,
+  visita: repo.VisitaParaSync,
+): Promise<null> {
+  const { tx, deps } = x;
+  if (!deps.arquivos) throw new Error("photo.create sem as dependências de arquivos");
+  if (await repo.fotoExiste(tx, op.dados.id)) return null; // outro aparelho já confirmou
+  const ja = await repo.fotosDoEquipamento(tx, op.visitaId, op.dados.equipamentoId);
+  if (ja >= FOTO.porEquipamento) throw new ErroNaOperacao("LIMITE_DE_FOTOS"); // E-11.11
+  let arquivo: { id: string };
+  try {
+    arquivo = await confirmarEnvioAutorizadoNaTransacao(
+      tx,
+      x.ctx,
+      op.dados.comprovante,
+      "FOTO",
+      visita.clienteId,
+      deps.arquivos,
+    );
+  } catch (e) {
+    if (e instanceof ErroArquivos) {
+      throw new ErroNaOperacao(e.codigo === "DIVERGENTE" ? "FOTO_DIVERGENTE" : "FOTO_NAO_RECEBIDA");
+    }
+    throw e;
+  }
+  await repo.inserirFoto(tx, {
+    id: op.dados.id,
+    visitaId: op.visitaId,
+    equipamentoId: op.dados.equipamentoId,
+    ocorrenciaId: op.dados.ocorrenciaId,
+    arquivoId: arquivo.id,
+    capturadaEm: op.dados.capturadaEm,
+    legenda: op.dados.legenda?.trim() || null,
+  });
+  return null;
+}
+
+// ---------------------------------------------------------------- fotos (05 §6.4)
+
+export type PreparoDeFoto = PreparoEnvio | { jaConfirmada: true };
+
+/**
+ * `POST photos/upload-url` (05 §6.4): URL de envio direto ao armazenamento (SEG-50) para uma foto
+ * já registrada no aparelho, depois de conferir a visita, o equipamento, tipo, tamanho e o limite
+ * por equipamento (RN-185). Os conflitos da visita são decididos na confirmação.
+ */
+export async function prepararFoto(
+  ctx: RequestContext,
+  cab: Cabecalhos,
+  corpo: unknown,
+  deps: ExecucaoDeps,
+): Promise<PreparoDeFoto> {
+  const tecnicoId = exigirTecnico(ctx);
+  const arquivos = deps.arquivos;
+  if (!arquivos) throw new Error("prepararFoto sem as dependências de arquivos");
+  const p = prepararFotoSchema.safeParse(corpo);
+  if (!p.success) throw new ErroExecucao("DADOS_INVALIDOS", 422, MENSAGEM_SYNC.DADOS_INVALIDOS);
+  const f = p.data;
+  const pronto = await deps.db.withTransaction(ctx, async (tx) => {
+    await registrarAparelhoNaTransacao(tx, tecnicoId, cab);
+    const visita = await repo.visitaParaSync(tx, f.visitaId, tecnicoId);
+    const equipamento =
+      visita?.foiDoTecnico && (await repo.equipamentoParaSync(tx, f.visitaId, f.equipamentoId));
+    if (!equipamento) {
+      throw new ErroExecucao("NAO_ENCONTRADA", 404, MENSAGEM_SYNC.NAO_ENCONTRADA);
+    }
+    if (await repo.fotoExiste(tx, f.fotoId)) return true;
+    const problema = problemaNaFoto({
+      tipo: f.tipo,
+      bytes: f.tamanho,
+      jaNoEquipamento: await repo.fotosDoEquipamento(tx, f.visitaId, f.equipamentoId),
+    });
+    if (problema) throw new ErroExecucao("FOTO_RECUSADA", 422, MENSAGEM_FOTO[problema]);
+    return false;
+  });
+  if (pronto) return { jaConfirmada: true };
+  return prepararEnvioAutorizado(
+    ctx,
+    { finalidade: "FOTO", nome: null, mime: f.tipo, tamanho: f.tamanho, sha256: f.sha256 },
+    arquivos,
+  );
+}
+
+/**
+ * `POST photos/confirm` (05 §6.4): a operação `photo.create`, com chave de idempotência e conflitos
+ * (02 §11.2) como as do `push`; cria `stored_file` (cliente da visita, AF-06) e `photo`.
+ */
+export async function confirmarFoto(
+  ctx: RequestContext,
+  cab: Cabecalhos,
+  corpo: unknown,
+  deps: ExecucaoDeps,
+): Promise<ResultadoDaOperacao> {
+  const tecnicoId = exigirTecnico(ctx);
+  const op = fotoSchema.safeParse(corpo);
+  if (!op.success) throw new ErroExecucao("DADOS_INVALIDOS", 422, MENSAGEM_SYNC.DADOS_INVALIDOS);
+  await deps.db.withTransaction(ctx, (tx) => registrarAparelhoNaTransacao(tx, tecnicoId, cab));
+  return aplicarOperacao(ctx, tecnicoId, cab.aparelhoId, op.data, deps);
 }

@@ -57,7 +57,41 @@ export const operacaoSchema = z.discriminatedUnion("operacao", [
   }),
 ]);
 
-export type OperacaoRecebida = z.infer<typeof operacaoSchema>;
+/** Implementação: tamanho da legenda da foto. */
+export const LEGENDA_MAX = 500;
+
+/**
+ * `POST photos/confirm` (05 §6.4): a foto já enviada ao armazenamento vira `stored_file` + `photo`.
+ * É a operação `photo.create`, com chave e conflitos como as do `push`, mas por rota própria: o
+ * arquivo precisa ter chegado antes.
+ */
+export const fotoSchema = z.object({
+  ...base,
+  operacao: z.literal("photo.create"),
+  dados: z
+    .object({
+      id: z.uuid(),
+      equipamentoId: z.uuid(),
+      ocorrenciaId: z.uuid().nullable(),
+      legenda: z.string().max(LEGENDA_MAX).nullable(),
+      capturadaEm: z.iso.datetime({ offset: true }).nullable(),
+      /** Devolvido por `photos/upload-url`. */
+      comprovante: z.string().min(1).max(4000),
+    })
+    .strict(),
+});
+
+export type OperacaoRecebida = z.infer<typeof operacaoSchema> | z.infer<typeof fotoSchema>;
+
+/** `POST photos/upload-url` (05 §6.4): URL de envio para uma foto já registrada no aparelho. */
+export const prepararFotoSchema = z.object({
+  visitaId: z.uuid(),
+  fotoId: z.uuid(),
+  equipamentoId: z.uuid(),
+  tipo: z.string().min(1).max(100),
+  tamanho: z.number().int().positive(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
 
 /** Operações por lote: o aparelho envia em ordem `seq` e repete o restante no próximo lote. */
 export const OPERACOES_POR_LOTE = 100;

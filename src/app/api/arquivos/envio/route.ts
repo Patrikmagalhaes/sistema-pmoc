@@ -3,8 +3,8 @@ import { ehLocal, getArmazenamento } from "@/server/storage";
 
 export const runtime = "nodejs";
 
-/** Até 2 MB (logo, SEG-52) mais folga; o limite de cada envio está no token. */
-const CORPO_MAX = 3 * 1024 * 1024;
+/** Até 10 MB (foto, RN-185; logo, 2 MB) mais folga; o limite de cada envio está no token. */
+const CORPO_MAX = 11 * 1024 * 1024;
 
 const MENSAGEM = {
   INVALIDO: [403, "Link de envio inválido."],

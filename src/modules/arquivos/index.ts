@@ -2,6 +2,7 @@
 export { type ArquivoGerado, FINALIDADES, type Finalidade } from "./domain/arquivos";
 export {
   type ArquivosDeps,
+  confirmarEnvioAutorizadoNaTransacao,
   confirmarEnvioNaTransacao,
   ErroArquivos,
   gravarArquivoGeradoNaTransacao,
@@ -9,4 +10,5 @@ export {
   lerArquivoNaTransacao,
   type PreparoEnvio,
   prepararEnvio,
+  prepararEnvioAutorizado,
 } from "./service";

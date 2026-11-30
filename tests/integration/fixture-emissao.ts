@@ -9,7 +9,7 @@ import { join } from "node:path";
 import postgres from "postgres";
 import { inject } from "vitest";
 import { runMigrations } from "../../db/migrate";
-import { prepararEnvio } from "../../src/modules/arquivos";
+import { type ArquivosDeps, prepararEnvio } from "../../src/modules/arquivos";
 import type { Periodicidade } from "../../src/modules/biblioteca";
 import { criarTipo, incluirAtividade, obterTipo } from "../../src/modules/biblioteca";
 import { criarCliente, criarContrato, criarLocal } from "../../src/modules/clientes";
@@ -67,6 +67,8 @@ export interface AmbienteDeEmissao {
   owner: postgres.Sql;
   deps: { db: Database };
   emissao: EmissaoDeps;
+  /** Armazenamento local da fixture, para envios (logo, fotos). */
+  arquivos: ArquivosDeps;
   /** Executa como dono, com `app.source = SISTEMA` (gatilhos de auditoria e contexto). */
   comoSistema<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T>;
   /** Usuário direto pelo dono (a criação de usuário tem o próprio teste, Etapa 2). */
@@ -192,6 +194,7 @@ export async function prepararEmissao(nomeDb: string, agora: Date): Promise<Ambi
     owner,
     deps,
     emissao,
+    arquivos: empresa.arquivos,
     comoSistema,
     async usuario(papel, clienteId) {
       const id = randomUUID();

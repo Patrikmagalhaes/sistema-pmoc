@@ -1,4 +1,5 @@
 /** Regras puras de arquivo enviado (06 SEG-50 a SEG-53). Sem banco nem Storage. */
+import { FOTO, MENSAGEM_FOTO } from "@/lib/execucao";
 
 interface TipoAceito {
   ext: string;
@@ -17,13 +18,21 @@ interface RegraFinalidade {
 
 const PNG: TipoAceito = { ext: "png", assinatura: [0x89, 0x50, 0x4e, 0x47] };
 const JPEG: TipoAceito = { ext: "jpg", assinatura: [0xff, 0xd8, 0xff] };
+/** "RIFF"; os bytes 8 a 11 ("WEBP") são conferidos em `assinaturaConfere`. */
+const WEBP: TipoAceito = { ext: "webp", assinatura: [0x52, 0x49, 0x46, 0x46] };
 
-/** Finalidades com envio pelo navegador. As demais (foto, PDF manual) entram com as etapas delas. */
+/** Finalidades com envio pelo navegador. As demais (PDF manual) entram com as etapas delas. */
 export const FINALIDADES = {
   LOGO_EMPRESA: {
     tipos: { "image/png": PNG, "image/jpeg": JPEG },
     tamanhoMax: 2 * 1024 * 1024,
     mensagem: "Envie uma imagem PNG ou JPEG de até 2 MB.", // E-02.2
+  },
+  /** RN-185, AF-17: o app envia JPEG; PNG e WebP ficam aceitos como a regra diz. */
+  FOTO: {
+    tipos: { "image/jpeg": JPEG, "image/png": PNG, "image/webp": WEBP },
+    tamanhoMax: FOTO.bytesMaximos,
+    mensagem: MENSAGEM_FOTO.FORMATO,
   },
 } as const satisfies Record<string, RegraFinalidade>;
 
@@ -81,6 +90,7 @@ export function assinaturaConfere(f: Finalidade, mime: string, bytes: Uint8Array
   const r: RegraFinalidade = FINALIDADES[f];
   const a = r.tipos[mime]?.assinatura;
   if (!a?.every((b, i) => bytes[i] === b)) return false;
+  if (mime === "image/webp") return String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
   return mime === "image/png" ? pngBemFormado(bytes) : true;
 }
 
