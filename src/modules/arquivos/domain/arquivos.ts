@@ -94,9 +94,14 @@ export function assinaturaConfere(f: Finalidade, mime: string, bytes: Uint8Array
   return mime === "image/png" ? pngBemFormado(bytes) : true;
 }
 
-/** Arquivos gerados no servidor (sem envio pelo navegador), por `file_kind` (03 `stored_file`). */
+/**
+ * Arquivos gravados pelo servidor (sem envio direto do navegador ao armazenamento), por `file_kind`
+ * (03 `stored_file`). A imagem da assinatura do comprovante chega no corpo do `push` (AF-10).
+ */
 export const GERADOS = {
   PMOC_PDF: { mime: "application/pdf", ext: "pdf" },
+  COMPROVANTE_PDF: { mime: "application/pdf", ext: "pdf" },
+  COMPROVANTE_ASSINATURA_IMG: { mime: "image/png", ext: "png" },
 } as const;
 
 export type ArquivoGerado = keyof typeof GERADOS;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type AtividadeDaVisita,
+  aRegistrar,
   FOTO,
   faltantesDaVisita,
   faltantesDoRegistro,
@@ -95,6 +96,11 @@ describe("RN-085: faltantes da visita inteira, agrupados por equipamento", () =>
   it("visita completa não tem faltantes", () => {
     const registros = new Map([["o1", { ...vazio, resultado: "OK" as const }]]);
     expect(faltantesDaVisita([verificacao], registros, new Map())).toEqual([]);
+  });
+
+  it("RN-086: registra PREVISTA e PENDENTE; resolvida (CF-09) ou fora do plano (CF-06) não conta", () => {
+    expect(["PREVISTA", "PENDENTE"].every(aRegistrar)).toBe(true);
+    expect(["OK", "NOK", "NAO_PREVISTA"].some(aRegistrar)).toBe(false);
   });
 });
 

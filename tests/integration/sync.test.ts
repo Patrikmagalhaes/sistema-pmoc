@@ -1,23 +1,28 @@
 /**
- * Etapa 6 – sincronização do PWA (05 §6.4; RF-22; AF-03; 02 §11.2 CF-01 a CF-09; DM-22) e
+ * Etapa 6 – sincronização do PWA (05 §6.4; RF-22; AF-03; 02 §11.2 CF-01 a CF-09; DM-22), comprovante
+ * (RN-189), finalização pelo app (FL-11; RN-085, RN-086; VR-1) e
  * isolamento entre técnicos (decisão B13; RN-162, RN-164, RN-165). O serviço é chamado direto, como
  * as rotas `/api/sync/v1/*` fazem depois de conferir sessão e cabeçalhos (`src/server/sync.ts`).
  * Cada cenário tem PMOC próprio: a visita do mês 1 (novembro) é a que o técnico executa.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { montarConteudoDoComprovante, textoDoComprovante } from "../../src/lib/comprovante";
 import {
   baixarAgenda,
   type Cabecalhos,
   confirmarFoto,
   ErroExecucao,
   enviarOperacoes,
+  finalizarVisita,
   prepararFoto,
   type ResultadoDaOperacao,
 } from "../../src/modules/execucao";
 import { agendarVisita, cancelarVisita } from "../../src/modules/visitas";
 import { buildContext } from "../../src/server/context";
+import { gerarPdfComprovante } from "../../src/server/pdf/comprovante";
 import type { ArmazenamentoLocal } from "../../src/server/storage";
+import { pngDeTeste } from "../fixtures/png";
 import { type AmbienteDeEmissao, prepararEmissao } from "./fixture-emissao";
 import { admCtx } from "./helpers";
 
@@ -596,5 +601,369 @@ describe("fotos: photos/upload-url e photos/confirm (05 §6.4; RN-185; SEG-50, S
   it("photo.create não entra pelo push (só pela confirmação)", async () => {
     const [r] = await enviar(t1, [confirmacao(c, randomUUID(), "x")]);
     expect(r).toMatchObject({ status: "erro", codigo: "DADOS_INVALIDOS" });
+  });
+});
+
+describe("comprovante: visit_receipt.create (RN-189; 05 §6.9; AF-10)", () => {
+  let c: Cenario;
+  const deps = () => ({ db: amb.db, arquivos: amb.arquivos, gerarPdfComprovante });
+  const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+  const conteudoDe = (cen: Cenario, fotos = 0) =>
+    montarConteudoDoComprovante({
+      visitaId: cen.visitaId,
+      inicio: "2026-11-20T12:00:00.000Z",
+      fim: "2026-11-20T14:00:00.000Z",
+      tecnico: "Técnico de Teste",
+      local: { codigo: "L001", nome: "Unidade Centro", endereco: "Rua A, 1 – Joinville/SC" },
+      equipamentos: [{ id: cen.equipamentoId, tag: "AC-001", tipo: "Split", ambiente: "Sala 1" }],
+      atividades: [
+        { ocorrenciaId: cen.oc.verificacao, equipamentoId: cen.equipamentoId, titulo: "Limpar" },
+      ],
+      registros: new Map([
+        [cen.oc.verificacao, { resultado: "OK" as const, requerCorretiva: false }],
+      ]),
+      fotos,
+    });
+
+  function comprovante(cen: Cenario, d: Record<string, unknown> = {}, chave?: string) {
+    const conteudo = conteudoDe(cen);
+    return op(cen, {
+      operacao: "visit_receipt.create",
+      chave,
+      dados: {
+        responsavel: "  Maria Responsável ",
+        assinaturaPng: pngDeTeste().toString("base64"),
+        conteudo,
+        sha256: sha(textoDoComprovante(conteudo)),
+        termoVersao: 1,
+        assinadoEm: "2026-11-20T14:01:00-03:00",
+        ...d,
+      },
+    });
+  }
+
+  const enviarComDeps = async (tecnico: string, operacoes: unknown[]) =>
+    (
+      await enviarOperacoes(
+        ctxDe(tecnico),
+        cabDe(),
+        { pendentes: operacoes.length, maisAntigaEm: null, operacoes },
+        deps(),
+      )
+    ).resultados;
+
+  const comprovantes = (visitaId: string) =>
+    amb.owner`SELECT count(*)::int AS n FROM visit_receipt WHERE visit_id = ${visitaId}`;
+
+  beforeAll(async () => {
+    c = await cenario(t1);
+    await enviar(t1, [iniciar(c)]);
+  }, 60_000);
+
+  it("grava visit_receipt, a imagem e o PDF com o cliente da visita; repetir não duplica", async () => {
+    const o = comprovante(c);
+    const [r] = await enviarComDeps(t1, [o]);
+    expect(r).toMatchObject({ status: "ok", duplicada: false });
+
+    const [g] = await amb.owner`SELECT r.signer_name, r.content_sha256, r.acceptance_text_version,
+        r.device_signed_at, r.created_by_user_id, r.content_snapshot,
+        r.client_id = v.client_id AS "doCliente",
+        i.kind AS "tipoImagem", i.mime_type AS "mimeImagem", i.client_id = v.client_id AS "imagemDoCliente",
+        p.kind AS "tipoPdf", p.storage_key AS "chavePdf", p.client_id = v.client_id AS "pdfDoCliente"
+      FROM visit_receipt r JOIN visit v ON v.id = r.visit_id
+      JOIN stored_file i ON i.id = r.signature_image_file_id
+      JOIN stored_file p ON p.id = r.pdf_file_id
+      WHERE r.visit_id = ${c.visitaId}`;
+    expect(g).toMatchObject({
+      signer_name: "Maria Responsável",
+      content_sha256: o.dados.sha256,
+      acceptance_text_version: 1,
+      created_by_user_id: t1,
+      content_snapshot: conteudoDe(c),
+      doCliente: true,
+      tipoImagem: "COMPROVANTE_ASSINATURA_IMG",
+      mimeImagem: "image/png",
+      imagemDoCliente: true,
+      tipoPdf: "COMPROVANTE_PDF",
+      pdfDoCliente: true,
+    });
+    expect(g?.device_signed_at?.toISOString()).toBe("2026-11-20T17:01:00.000Z");
+    const pdf = await amb.arquivos.armazenamento.ler(g?.chavePdf);
+    expect(pdf?.subarray(0, 5).toString()).toBe("%PDF-");
+
+    // Mesma chave: a resposta gravada. Outra chave com o mesmo comprovante: ok, sem nova linha.
+    expect((await enviarComDeps(t1, [o]))[0]).toMatchObject({ status: "ok", duplicada: true });
+    const outraChave = { ...o, chave: randomUUID() };
+    expect((await enviarComDeps(t1, [outraChave]))[0]).toMatchObject({ status: "ok" });
+    expect((await comprovantes(c.visitaId))[0]?.n).toBe(1);
+  });
+
+  it("03 §2.11: um comprovante por visita; outro diferente é recusado", async () => {
+    const conteudo = conteudoDe(c, 1);
+    const [r] = await enviarComDeps(t1, [
+      comprovante(c, { conteudo, sha256: sha(textoDoComprovante(conteudo)) }),
+    ]);
+    expect(r).toMatchObject({ status: "erro", codigo: "COMPROVANTE_JA_ENVIADO" });
+    expect((await comprovantes(c.visitaId))[0]?.n).toBe(1);
+  });
+
+  it("hash diferente, PNG inválido, termo inexistente ou outra visita: 422 e nada gravado", async () => {
+    const cen = await cenario(t1);
+    const outra = await cenario(t1);
+    await enviar(t1, [iniciar(cen)]);
+    const conteudoDeOutra = conteudoDe(outra);
+    const invalidos = [
+      { sha256: "0".repeat(64) },
+      { assinaturaPng: randomBytes(256).toString("base64") },
+      { termoVersao: 99 },
+      { conteudo: conteudoDeOutra, sha256: sha(textoDoComprovante(conteudoDeOutra)) },
+    ];
+    for (const d of invalidos) {
+      const [r] = await enviarComDeps(t1, [comprovante(cen, d)]);
+      expect(r).toMatchObject({
+        status: "erro",
+        codigo: "COMPROVANTE_INVALIDO",
+        mensagem: "Não foi possível enviar o comprovante. Colete de novo.",
+      });
+    }
+    expect((await comprovantes(cen.visitaId))[0]?.n).toBe(0);
+    const [nome] = await enviarComDeps(t1, [comprovante(cen, { responsavel: "  Al " })]);
+    expect(nome).toMatchObject({ status: "erro", codigo: "DADOS_INVALIDOS" }); // TL-206: 3 a 120
+  });
+
+  it("CF-05: comprovante de visita reatribuída fica para o ADM, sem aplicar", async () => {
+    const cen = await cenario(t1);
+    await agendarVisita(
+      admCtx(),
+      {
+        id: cen.visitaId,
+        rowVersion: cen.rowVersion,
+        data: cen.agenda.data,
+        horario: null,
+        tecnicoId: t2,
+      },
+      amb.deps,
+      AGORA,
+    );
+    const [r] = await enviarComDeps(t1, [comprovante(cen)]);
+    expect(r).toMatchObject({ status: "conflito", motivo: "VISITA_REATRIBUIDA" });
+    expect(await revisoes(cen.visitaId)).toEqual([
+      { reason: "VISITA_REATRIBUIDA", applied: false, operation: "visit_receipt.create" },
+    ]);
+    expect((await comprovantes(cen.visitaId))[0]?.n).toBe(0);
+  });
+
+  it("B13: o técnico B não envia comprovante na visita do A (404)", async () => {
+    const cen = await cenario(t1);
+    await enviar(t1, [iniciar(cen)]);
+    const [r] = await enviarComDeps(t2, [comprovante(cen)]);
+    expect(r).toMatchObject({ status: "erro", codigo: "NAO_ENCONTRADA" });
+    expect((await comprovantes(cen.visitaId))[0]?.n).toBe(0);
+  });
+});
+
+describe("finalização: POST finalize (FL-11 passo 11; RN-085 a RN-087; VR-1)", () => {
+  const depsFoto = () => ({ db: amb.db, arquivos: amb.arquivos });
+  const finalizar = (tecnico: string, visitaId: string) =>
+    finalizarVisita(ctxDe(tecnico), cabDe(), { visitaId }, amb.deps);
+  const erroDe = (p: Promise<unknown>): Promise<ErroExecucao> =>
+    p.then(
+      () => {
+        throw new Error("esperava erro");
+      },
+      (e: unknown) => e as ErroExecucao,
+    );
+
+  /** Foto do equipamento enviada e confirmada (RN-185). */
+  async function comFoto(cen: Cenario) {
+    const bytes = randomBytes(2048);
+    bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+    const fotoId = randomUUID();
+    const p = await prepararFoto(
+      ctxDe(t1),
+      cabDe(),
+      {
+        visitaId: cen.visitaId,
+        fotoId,
+        equipamentoId: cen.equipamentoId,
+        tipo: "image/jpeg",
+        tamanho: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      },
+      depsFoto(),
+    );
+    const { url, comprovante } = p as { url: string; comprovante: string };
+    const token = new URL(url, "http://x").searchParams.get("t") ?? "";
+    await (amb.arquivos.armazenamento as ArmazenamentoLocal).receber(token, bytes, "image/jpeg");
+    const r = await confirmarFoto(
+      ctxDe(t1),
+      cabDe(),
+      op(cen, {
+        operacao: "photo.create",
+        dados: {
+          id: fotoId,
+          equipamentoId: cen.equipamentoId,
+          ocorrenciaId: null,
+          legenda: null,
+          capturadaEm: null,
+          comprovante,
+        },
+      }),
+      depsFoto(),
+    );
+    expect(r.status).toBe("ok");
+  }
+
+  it("E-11.13: com faltantes, 422 com os itens e nada muda", async () => {
+    const cen = await cenario(t1);
+    await enviar(t1, [iniciar(cen), registro(cen, cen.oc.verificacao)]);
+    const erro = await erroDe(finalizar(t1, cen.visitaId));
+    expect(erro).toMatchObject({ codigo: "FALTANTES", status: 422 });
+    expect(erro.faltantes).toEqual(
+      expect.arrayContaining([
+        {
+          ocorrenciaId: cen.oc.medicao,
+          equipamentoId: cen.equipamentoId,
+          faltantes: ["SEM_MARCACAO"],
+        },
+        {
+          ocorrenciaId: cen.oc.foto,
+          equipamentoId: cen.equipamentoId,
+          faltantes: ["SEM_MARCACAO", "SEM_FOTO"],
+        },
+      ]),
+    );
+    expect(erro.faltantes).toHaveLength(2);
+    const [v] = await amb.owner`SELECT status FROM visit WHERE id = ${cen.visitaId}`;
+    expect(v?.status).toBe("EM_ANDAMENTO");
+  });
+
+  it("RN-086: registra pelo app, finaliza os registros (inclusive PENDENTE) e cria o rascunho do relatório", async () => {
+    const cen = await cenario(t1);
+    await enviar(t1, [
+      iniciar(cen),
+      registro(cen, cen.oc.verificacao),
+      registro(cen, cen.oc.medicao, { resultado: "NOK", observacao: "Sem acesso ao quadro." }),
+      registro(cen, cen.oc.foto, { requerCorretiva: true, observacao: "Correia gasta." }),
+    ]);
+    await comFoto(cen);
+    await amb.comoSistema(
+      (tx) => tx`UPDATE occurrence SET status = 'PENDENTE', pending_since = '2026-11-18'
+        WHERE id = ${cen.oc.foto}`,
+    );
+
+    const r = await finalizar(t1, cen.visitaId);
+    const [v] = await amb.owner`SELECT status, finalization_channel, finalized_by_user_id,
+        executed_by_user_id, finished_at, client_id,
+        to_char(execution_date, 'YYYY-MM-DD') AS data,
+        to_char((started_at AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS inicio
+      FROM visit WHERE id = ${cen.visitaId}`;
+    expect(v).toMatchObject({
+      status: "REGISTRADA",
+      finalization_channel: "APP_TECNICO",
+      finalized_by_user_id: t1,
+      executed_by_user_id: t1,
+    });
+    expect(v?.finished_at).not.toBeNull();
+    expect(v?.data).toBe(v?.inicio); // execution_date = data do início na hora do servidor
+    expect(r).toEqual({
+      visitaId: cen.visitaId,
+      rowVersion: expect.any(Number),
+      dataDeExecucao: v?.data,
+    });
+
+    const regs =
+      await amb.owner`SELECT o.id, o.status, r.finalized_by_user_id, r.executed_by_user_id,
+        to_char(r.executed_on, 'YYYY-MM-DD') AS executado, r.finalized_at IS NOT NULL AS finalizado
+      FROM occurrence o JOIN occurrence_record r ON r.occurrence_id = o.id
+      WHERE o.id IN (${cen.oc.verificacao}, ${cen.oc.medicao}, ${cen.oc.foto})`;
+    const estado = Object.fromEntries(regs.map((x) => [x.id, x.status]));
+    expect(estado).toEqual({
+      [cen.oc.verificacao]: "OK",
+      [cen.oc.medicao]: "NOK",
+      [cen.oc.foto]: "OK",
+    });
+    for (const x of regs) {
+      expect(x).toMatchObject({
+        finalizado: true,
+        finalized_by_user_id: t1,
+        executed_by_user_id: t1,
+        executado: v?.data,
+      });
+    }
+
+    const rel = await amb.owner`SELECT r.status, r.current_version_number, vv.version_number,
+        vv.status AS "estadoVersao", vv.is_current, vv.author_user_id, vv.client_id
+      FROM visit_report r JOIN visit_report_version vv ON vv.visit_report_id = r.id
+      WHERE r.visit_id = ${cen.visitaId}`;
+    expect(rel).toEqual([
+      {
+        status: "RASCUNHO",
+        current_version_number: 1,
+        version_number: 1,
+        estadoVersao: "RASCUNHO",
+        is_current: true,
+        author_user_id: t1,
+        client_id: v?.client_id,
+      },
+    ]);
+
+    // Resposta perdida: repetir devolve o mesmo, sem erro e sem novo relatório (RN-087).
+    expect(await finalizar(t1, cen.visitaId)).toEqual(r);
+    const [n] =
+      await amb.owner`SELECT count(*)::int AS n FROM visit_report WHERE visit_id = ${cen.visitaId}`;
+    expect(n?.n).toBe(1);
+    const [depois] = await enviar(t1, [registro(cen, cen.oc.verificacao)]);
+    expect(depois).toMatchObject({ status: "conflito", motivo: "VISITA_JA_REGISTRADA" });
+  });
+
+  it("E-11.14, CF-08 e RN-164: registrada pelo escritório 409, cancelada 409, não iniciada 422", async () => {
+    const pelaAdm = await cenario(t1);
+    await enviar(t1, [iniciar(pelaAdm)]);
+    await amb.comoSistema(
+      (tx) => tx`UPDATE visit SET status = 'REGISTRADA', finished_at = now(),
+          finalized_by_user_id = ${t2}, finalization_channel = 'PAINEL_ADM',
+          executed_by_user_id = ${t1}, execution_date = '2026-11-20'
+        WHERE id = ${pelaAdm.visitaId}`,
+    );
+    expect(await erroDe(finalizar(t1, pelaAdm.visitaId))).toMatchObject({
+      codigo: "VISITA_JA_REGISTRADA",
+      status: 409,
+      message: "Esta visita já foi registrada pelo escritório.",
+    });
+
+    const cancelada = await cenario(t1);
+    await cancelarVisita(
+      admCtx(),
+      { id: cancelada.visitaId, rowVersion: cancelada.rowVersion, motivo: null },
+      amb.deps,
+    );
+    expect(await erroDe(finalizar(t1, cancelada.visitaId))).toMatchObject({
+      codigo: "VISITA_CANCELADA",
+      status: 409,
+    });
+
+    const agendada = await cenario(t1);
+    expect(await erroDe(finalizar(t1, agendada.visitaId))).toMatchObject({
+      codigo: "VISITA_NAO_INICIADA",
+      status: 422,
+    });
+  });
+
+  it("B13: o técnico B não finaliza a visita do A (404); ADM não usa a rota (403)", async () => {
+    const cen = await cenario(t1);
+    await enviar(t1, [iniciar(cen)]);
+    expect(await erroDe(finalizar(t2, cen.visitaId))).toMatchObject({
+      codigo: "NAO_ENCONTRADA",
+      status: 404,
+    });
+    expect(await erroDe(finalizar(t2, randomUUID()))).toMatchObject({ status: 404 });
+    const adm = await erroDe(
+      finalizarVisita(admCtx(), cabDe(), { visitaId: cen.visitaId }, amb.deps),
+    );
+    expect(adm).toMatchObject({ codigo: "SEM_PERMISSAO", status: 403 });
+    const [v] = await amb.owner`SELECT status FROM visit WHERE id = ${cen.visitaId}`;
+    expect(v?.status).toBe("EM_ANDAMENTO");
   });
 });

@@ -99,3 +99,18 @@ export async function relatoriosAguardando(
     linhas: r.map((x) => ({ ...x, enviadoEm: new Date(x.enviadoEm).toISOString() })),
   };
 }
+
+/**
+ * VR-1 (03 §6.3): `visit_report` + `visit_report_version` 1 em `RASCUNHO`, atual, com o autor = quem
+ * finalizou. `client_id` da versão vem da visita (trigger, AF-06).
+ */
+export async function criarRascunho(tx: Tx, visitaId: string, autorId: string): Promise<void> {
+  const r = await tx.execute(sql`INSERT INTO visit_report (visit_id, status,
+      current_version_number, created_by_user_id, updated_by_user_id)
+    VALUES (${visitaId}, 'RASCUNHO', 1, ${autorId}, ${autorId})
+    RETURNING id`);
+  const relatorioId = (r[0] as { id: string }).id;
+  await tx.execute(sql`INSERT INTO visit_report_version (visit_report_id, version_number, status,
+      is_current, author_user_id, created_by_user_id, updated_by_user_id)
+    VALUES (${relatorioId}, 1, 'RASCUNHO', true, ${autorId}, ${autorId}, ${autorId})`);
+}

@@ -16,6 +16,7 @@ export {
 } from "./domain/resolveConflict";
 export type { VisitaDoAparelho } from "./repo";
 export {
+  finalizarSchema,
   fotoSchema,
   LEGENDA_MAX,
   OPERACOES_POR_LOTE,
@@ -33,9 +34,12 @@ export {
   ErroExecucao,
   type ExecucaoDeps,
   enviarOperacoes,
+  finalizarVisita,
+  MENSAGEM_FALTANTES,
   MENSAGEM_SYNC,
   type PreparoDeFoto,
   prepararFoto,
   type ResultadoDaOperacao,
   type ResultadoDoEnvio,
+  type VisitaFinalizada,
 } from "./service";

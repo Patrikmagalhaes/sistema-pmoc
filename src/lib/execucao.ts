@@ -83,6 +83,13 @@ export interface FaltantesDaAtividade {
   faltantes: Faltante[];
 }
 
+/**
+ * Ocorrências da visita que o técnico registra e a finalização leva a `OK`/`NOK` (RN-086, inclusive
+ * `PENDENTE`). Já `OK`/`NOK` foi resolvida pelo escritório (CF-09, RN-091); `NAO_PREVISTA` saiu do
+ * plano (CF-06): nenhuma das duas conta como faltante nem é finalizada pelo app.
+ */
+export const aRegistrar = (estado: string) => estado === "PREVISTA" || estado === "PENDENTE";
+
 /** RN-085: faltantes da visita, na ordem das atividades recebidas (RN-051). */
 export function faltantesDaVisita(
   atividades: readonly AtividadeDaVisita[],

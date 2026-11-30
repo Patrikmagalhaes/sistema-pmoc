@@ -414,7 +414,7 @@ Blocos: `[P]`. **Um** registro por ocorrência (DM-06). Corrigido no lugar pelo 
 | `measurement_unit` | `varchar(20)` | cond. | Copiada de `pmoc_activity.unit` quando `measured_value` preenchido (DEC-30). |
 | `requires_corrective` | `boolean` | sim | `DEFAULT false`. Marca "requer corretiva": atividade executada com problema; só com `result = 'OK'` (RN-193; decisão R2 1.3 a). Nome confirmado (AF-02). |
 | `observation` | `text` | cond. | Obrigatória se `result = 'NOK'` (RN-083, CA-30.1) ou se `requires_corrective = true` (RN-193). |
-| `executed_on` | `date` | cond. | Data real de execução (RN-031). Obrigatória se finalizado. |
+| `executed_on` | `date` | cond. | Data real de execução (RN-031). Obrigatória se finalizado. Na finalização pelo app, igual a `visit.execution_date`. |
 | `executed_by_user_id` | `uuid` FK `app_user` | cond. | Técnico executor (RN-086, RN-090). Obrigatório se finalizado com `source <> 'RESOLUCAO_PENDENCIA'`. |
 | `source` | `text` enum `record_source` | sim | Canal do registro. |
 | `finalized_at` | `timestamptz` | não | `NULL` = rascunho (não muda o estado da ocorrência, RN-084). |
@@ -454,7 +454,7 @@ Blocos: `[P]`, `[L]` (exclusão lógica só de visita `A_AGENDAR` esvaziada por 
 | `finalized_by_user_id` | `uuid` FK `app_user` | cond. | Técnico ou ADM que finalizou. Obrigatório em `REGISTRADA`. |
 | `finalization_channel` | `text` enum `record_source` | cond. | `APP_TECNICO` ou `PAINEL_ADM`. Obrigatório em `REGISTRADA`. |
 | `executed_by_user_id` | `uuid` FK `app_user` | cond. | Técnico executor (pode diferir do atribuído quando o ADM lança, RN-090). Obrigatório em `REGISTRADA`. |
-| `execution_date` | `date` | cond. | Data real da visita. Obrigatória em `REGISTRADA`. |
+| `execution_date` | `date` | cond. | Data real da visita. Obrigatória em `REGISTRADA`. Na finalização pelo app (FL-11): data, em `America/Sao_Paulo`, de `started_at` (hora do servidor ao receber o início; 06 INT-20: a hora do aparelho não substitui a do servidor); o ADM corrige pelo painel (RN-090). |
 | `cancelled_at` | `timestamptz` | cond. | Obrigatório em `CANCELADA`. |
 | `cancelled_by_user_id` | `uuid` FK `app_user` | não | `NULL` = cancelamento automático (RN-065, RN-076). |
 | `cancellation_reason` | `text` | não | Motivo. |

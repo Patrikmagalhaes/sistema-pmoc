@@ -376,7 +376,8 @@ export async function iniciarVisita(
   horaAparelho: string,
 ): Promise<number> {
   const r = await tx.execute(sql`UPDATE visit SET status = 'EM_ANDAMENTO', started_at = now(),
-      started_by_user_id = ${tecnicoId}, device_started_at = ${horaAparelho}::timestamptz
+      started_by_user_id = ${tecnicoId}, device_started_at = ${horaAparelho}::timestamptz,
+      updated_by_user_id = ${tecnicoId}
     WHERE id = ${visitaId} AND status = 'AGENDADA' RETURNING row_version`);
   return (r[0] as { row_version: number }).row_version;
 }
@@ -397,18 +398,20 @@ export async function gravarRegistro(
     requerCorretiva: boolean;
     observacao: string | null;
     horaAparelho: string;
+    tecnicoId: string;
   },
 ): Promise<{ id: string; rowVersion: number }> {
   const r = await tx.execute(sql`INSERT INTO occurrence_record (id, occurrence_id, visit_id,
       result, activity_nature, measured_value, requires_corrective, observation, source,
-      device_updated_at)
+      device_updated_at, created_by_user_id, updated_by_user_id)
     VALUES (${g.id}, ${g.ocorrenciaId}, ${g.visitaId}, ${g.resultado}, ${g.natureza},
       ${g.valorMedido}, ${g.requerCorretiva}, ${g.observacao}, 'APP_TECNICO',
-      ${g.horaAparelho}::timestamptz)
+      ${g.horaAparelho}::timestamptz, ${g.tecnicoId}, ${g.tecnicoId})
     ON CONFLICT (occurrence_id) DO UPDATE SET visit_id = EXCLUDED.visit_id,
       result = EXCLUDED.result, measured_value = EXCLUDED.measured_value,
       requires_corrective = EXCLUDED.requires_corrective, observation = EXCLUDED.observation,
-      source = EXCLUDED.source, device_updated_at = EXCLUDED.device_updated_at
+      source = EXCLUDED.source, device_updated_at = EXCLUDED.device_updated_at,
+      updated_by_user_id = EXCLUDED.updated_by_user_id
     RETURNING id, row_version AS "rowVersion"`);
   return r[0] as { id: string; rowVersion: number };
 }
@@ -422,14 +425,16 @@ export async function gravarObservacao(
     equipamentoId: string;
     observacao: string;
     horaAparelho: string;
+    tecnicoId: string;
   },
 ): Promise<{ id: string; rowVersion: number }> {
   const r = await tx.execute(sql`INSERT INTO visit_equipment_note (id, visit_id, equipment_id,
-      observation, device_updated_at)
+      observation, device_updated_at, created_by_user_id, updated_by_user_id)
     VALUES (${g.id}, ${g.visitaId}, ${g.equipamentoId}, ${g.observacao},
-      ${g.horaAparelho}::timestamptz)
+      ${g.horaAparelho}::timestamptz, ${g.tecnicoId}, ${g.tecnicoId})
     ON CONFLICT (visit_id, equipment_id) DO UPDATE SET observation = EXCLUDED.observation,
-      device_updated_at = EXCLUDED.device_updated_at
+      device_updated_at = EXCLUDED.device_updated_at,
+      updated_by_user_id = EXCLUDED.updated_by_user_id
     RETURNING id, row_version AS "rowVersion"`);
   return r[0] as { id: string; rowVersion: number };
 }
@@ -437,7 +442,7 @@ export async function gravarObservacao(
 /** TL-203 "Excluir foto": exclusão lógica (`photo` [L]). */
 export async function excluirFoto(tx: Tx, fotoId: string, tecnicoId: string): Promise<void> {
   await tx.execute(sql`UPDATE photo SET deleted_at = now(), deleted_by_user_id = ${tecnicoId},
-      deletion_reason = 'Excluída pelo técnico no app.'
+      updated_by_user_id = ${tecnicoId}, deletion_reason = 'Excluída pelo técnico no app.'
     WHERE id = ${fotoId} AND deleted_at IS NULL`);
 }
 
@@ -457,9 +462,11 @@ export async function gravarRevisao(
   },
 ): Promise<void> {
   await tx.execute(sql`INSERT INTO sync_review_item (visit_id, user_id, device_id,
-      idempotency_key, operation, payload, base_row_version, reason, applied)
+      idempotency_key, operation, payload, base_row_version, reason, applied,
+      created_by_user_id, updated_by_user_id)
     VALUES (${g.visitaId}, ${g.userId}, ${g.aparelhoId}, ${g.chave}, ${g.operacao},
-      ${JSON.stringify(g.payload)}::jsonb, ${g.baseRowVersion}, ${g.motivo}, ${g.aplicado})`);
+      ${JSON.stringify(g.payload)}::jsonb, ${g.baseRowVersion}, ${g.motivo}, ${g.aplicado},
+      ${g.userId}, ${g.userId})`);
 }
 
 // ---------------------------------------------------------------- fotos (RN-185)
@@ -492,10 +499,177 @@ export async function inserirFoto(
     arquivoId: string;
     capturadaEm: string | null;
     legenda: string | null;
+    tecnicoId: string;
   },
 ): Promise<void> {
   await tx.execute(sql`INSERT INTO photo (id, visit_id, equipment_id, occurrence_id, file_id,
-      captured_at, caption)
+      captured_at, caption, created_by_user_id, updated_by_user_id)
     VALUES (${f.id}, ${f.visitaId}, ${f.equipamentoId}, ${f.ocorrenciaId}, ${f.arquivoId},
-      ${f.capturadaEm}::timestamptz, ${f.legenda})`);
+      ${f.capturadaEm}::timestamptz, ${f.legenda}, ${f.tecnicoId}, ${f.tecnicoId})`);
+}
+
+// ---------------------------------------------------------------- comprovante (RN-189; AF-10)
+
+/** Hora do banco nesta transação (`now()`, a mesma de `created_at`; 06 INT-20). */
+export async function agoraNoBanco(tx: Tx): Promise<Date> {
+  const r = await tx.execute(sql`SELECT now() AS agora`);
+  return new Date((r[0] as { agora: Date | string }).agora);
+}
+
+/** Texto de uma versão de um texto padrão (03 §2.11 `standard_text`). */
+export async function textoDaVersao(
+  tx: Tx,
+  codigo: "TERMO_COMPROVANTE",
+  versao: number,
+): Promise<string | null> {
+  const r = await tx.execute(sql`SELECT body AS texto FROM standard_text
+    WHERE code = ${codigo} AND version = ${versao}`);
+  return (r[0] as { texto: string } | undefined)?.texto ?? null;
+}
+
+/** Comprovante já recebido da visita (um por visita, 03 §2.11). */
+export async function comprovanteDaVisita(
+  tx: Tx,
+  visitaId: string,
+): Promise<{ sha256: string; responsavel: string; assinadoEm: string } | null> {
+  const r = await tx.execute(sql`SELECT content_sha256 AS sha256, signer_name AS responsavel,
+      device_signed_at AS "assinadoEm"
+    FROM visit_receipt WHERE visit_id = ${visitaId}`);
+  const c = r[0] as { sha256: string; responsavel: string; assinadoEm: Date | string } | undefined;
+  return c ? { ...c, assinadoEm: new Date(c.assinadoEm).toISOString() } : null;
+}
+
+/** `visit_receipt` (03 §2.11); `client_id` vem da visita (trigger, AF-06); `created_at` = `now()`. */
+export async function inserirComprovante(
+  tx: Tx,
+  c: {
+    visitaId: string;
+    tecnicoId: string;
+    responsavel: string;
+    assinaturaArquivoId: string;
+    conteudo: unknown;
+    sha256: string;
+    termoVersao: number;
+    assinadoEm: string;
+    pdfArquivoId: string;
+  },
+): Promise<void> {
+  await tx.execute(sql`INSERT INTO visit_receipt (created_by_user_id, visit_id, signer_name,
+      signature_image_file_id, content_snapshot, content_sha256, acceptance_text_version,
+      device_signed_at, pdf_file_id)
+    VALUES (${c.tecnicoId}, ${c.visitaId}, ${c.responsavel}, ${c.assinaturaArquivoId},
+      ${JSON.stringify(c.conteudo)}::jsonb, ${c.sha256}, ${c.termoVersao},
+      ${c.assinadoEm}::timestamptz, ${c.pdfArquivoId})`);
+}
+
+// ---------------------------------------------------------------- finalização (RN-085, RN-086)
+
+export interface VisitaParaFinalizar {
+  estado: VisitaParaSync["estado"];
+  tecnicoId: string | null;
+  canal: "APP_TECNICO" | "PAINEL_ADM" | null;
+  finalizadaPor: string | null;
+  rowVersion: number;
+  dataDeExecucao: string | null;
+}
+
+/** Visita a finalizar, travada até o fim da transação. `null` = não existe ou excluída. */
+export async function visitaParaFinalizar(
+  tx: Tx,
+  visitaId: string,
+): Promise<VisitaParaFinalizar | null> {
+  const r = await tx.execute(sql`SELECT status AS estado, technician_user_id AS "tecnicoId",
+      finalization_channel AS canal, finalized_by_user_id AS "finalizadaPor",
+      row_version AS "rowVersion", to_char(execution_date, 'YYYY-MM-DD') AS "dataDeExecucao"
+    FROM visit WHERE id = ${visitaId} AND deleted_at IS NULL
+    FOR UPDATE`);
+  return (r[0] as VisitaParaFinalizar | undefined) ?? null;
+}
+
+export interface DadosDaFinalizacao {
+  /** Ocorrências com vínculo ativo na visita, na ordem RN-051, com o que a atividade exige. */
+  atividades: {
+    ocorrenciaId: string;
+    equipamentoId: string;
+    natureza: "VERIFICACAO" | "MEDICAO";
+    exigeFoto: boolean;
+    estado: string;
+  }[];
+  /** Registro de cada uma dessas ocorrências (DM-06: um por ocorrência). */
+  registros: {
+    ocorrenciaId: string;
+    resultado: "OK" | "NOK" | null;
+    valorMedido: number | null;
+    requerCorretiva: boolean;
+    observacao: string | null;
+  }[];
+  /** Fotos vivas por equipamento na visita (RN-185). */
+  fotos: { equipamentoId: string; n: number }[];
+}
+
+/** O que a finalização confere no servidor (RN-085, E-11.13). */
+export async function dadosParaFinalizar(tx: Tx, visitaId: string): Promise<DadosDaFinalizacao> {
+  const atividades = await tx.execute(sql`SELECT o.id AS "ocorrenciaId",
+      o.equipment_id AS "equipamentoId", pa.nature AS natureza,
+      pa.requires_photo AS "exigeFoto", o.status AS estado
+    FROM visit_occurrence vo
+    JOIN occurrence o ON o.id = vo.occurrence_id
+    JOIN equipment e ON e.id = o.equipment_id
+    JOIN pmoc_activity pa ON pa.id = o.pmoc_activity_id
+    WHERE vo.visit_id = ${visitaId} AND vo.removed_at IS NULL
+    ORDER BY e.tag, pa.display_order, o.month_index`);
+  const registros = await tx.execute(sql`SELECT r.occurrence_id AS "ocorrenciaId",
+      r.result AS resultado, r.measured_value AS "valorMedido",
+      r.requires_corrective AS "requerCorretiva", r.observation AS observacao
+    FROM occurrence_record r
+    JOIN visit_occurrence vo ON vo.occurrence_id = r.occurrence_id
+    WHERE vo.visit_id = ${visitaId} AND vo.removed_at IS NULL`);
+  const fotos = await tx.execute(sql`SELECT equipment_id AS "equipamentoId", count(*)::int AS n
+    FROM photo WHERE visit_id = ${visitaId} AND deleted_at IS NULL
+    GROUP BY equipment_id`);
+  return {
+    atividades: atividades as unknown as DadosDaFinalizacao["atividades"],
+    registros: (registros as unknown as DadosDaFinalizacao["registros"]).map((x) => ({
+      ...x,
+      valorMedido: x.valorMedido === null ? null : Number(x.valorMedido),
+    })),
+    fotos: fotos as unknown as DadosDaFinalizacao["fotos"],
+  };
+}
+
+/**
+ * RN-086 (FL-11 passo 11): visita → `REGISTRADA` pelo app. `execution_date` = data, em
+ * `America/Sao_Paulo`, do início da visita na hora do servidor (`started_at`; 06 INT-20).
+ */
+export async function registrarVisita(
+  tx: Tx,
+  visitaId: string,
+  tecnicoId: string,
+): Promise<{ rowVersion: number; dataDeExecucao: string }> {
+  const r = await tx.execute(sql`UPDATE visit SET status = 'REGISTRADA', finished_at = now(),
+      finalized_by_user_id = ${tecnicoId}, finalization_channel = 'APP_TECNICO',
+      executed_by_user_id = ${tecnicoId},
+      execution_date = (started_at AT TIME ZONE 'America/Sao_Paulo')::date,
+      updated_by_user_id = ${tecnicoId}
+    WHERE id = ${visitaId} AND status = 'EM_ANDAMENTO'
+    RETURNING row_version AS "rowVersion", to_char(execution_date, 'YYYY-MM-DD') AS "dataDeExecucao"`);
+  return r[0] as { rowVersion: number; dataDeExecucao: string };
+}
+
+/**
+ * RN-086: finaliza os registros das ocorrências; o trigger da migração 0020 leva cada ocorrência a
+ * `OK`/`NOK`. `executed_on` = data de execução da visita (RN-031).
+ */
+export async function finalizarRegistros(
+  tx: Tx,
+  ocorrenciaIds: string[],
+  tecnicoId: string,
+  dataDeExecucao: string,
+): Promise<void> {
+  if (ocorrenciaIds.length === 0) return;
+  await tx.execute(sql`UPDATE occurrence_record SET finalized_at = now(),
+      finalized_by_user_id = ${tecnicoId}, executed_by_user_id = ${tecnicoId},
+      executed_on = ${dataDeExecucao}::date, updated_by_user_id = ${tecnicoId}
+    WHERE occurrence_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ocorrenciaIds)}::jsonb)::uuid)
+      AND finalized_at IS NULL`);
 }

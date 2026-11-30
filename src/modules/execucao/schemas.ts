@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  ASSINATURA_BYTES_MAX,
+  type ConteudoDoComprovante,
+  NOME_DO_RESPONSAVEL,
+} from "@/lib/comprovante";
 
 /**
  * Corpo de `/api/sync/v1/*` (05 §6.4). Cada operação leva a chave de idempotência (DM-22), o
@@ -29,6 +34,49 @@ const base = {
   horaAparelho: z.iso.datetime({ offset: true }),
 };
 
+const curto = z.string().max(200);
+
+/**
+ * TL-206 / 05 §6.9: o conteúdo exibido ao responsável, como o aparelho montou
+ * (`montarConteudoDoComprovante`). Sem transformação: o `sha256` é conferido sobre ele.
+ */
+const conteudoSchema = z
+  .object({
+    formato: z.literal(1),
+    visitaId: z.uuid(),
+    inicio: z.iso.datetime({ offset: true }),
+    fim: z.iso.datetime({ offset: true }),
+    tecnico: curto,
+    local: z.object({ codigo: curto, nome: curto, endereco: z.string().max(1000) }).strict(),
+    equipamentos: z
+      .array(
+        z
+          .object({
+            tag: curto,
+            tipo: curto,
+            ambiente: curto,
+            atividades: z
+              .array(
+                z
+                  .object({
+                    titulo: curto,
+                    resultado: z.enum(["OK", "NOK"]),
+                    requerCorretiva: z.boolean(),
+                  })
+                  .strict(),
+              )
+              .max(1000),
+          })
+          .strict(),
+      )
+      .max(1000),
+    fotos: z.number().int().min(0),
+  })
+  .strict() satisfies z.ZodType<ConteudoDoComprovante>;
+
+/** PNG em base64 de até `ASSINATURA_BYTES_MAX` bytes. */
+const BASE64_MAX = Math.ceil(ASSINATURA_BYTES_MAX / 3) * 4;
+
 export const operacaoSchema = z.discriminatedUnion("operacao", [
   z.object({ ...base, operacao: z.literal("visit.start"), dados: z.object({}).strict() }),
   z.object({
@@ -54,6 +102,21 @@ export const operacaoSchema = z.discriminatedUnion("operacao", [
     ...base,
     operacao: z.literal("photo.delete"),
     dados: z.object({ fotoId: z.uuid() }).strict(),
+  }),
+  /** RN-189, AF-10: comprovante coletado no aparelho (TL-206); o PDF é gerado ao receber. */
+  z.object({
+    ...base,
+    operacao: z.literal("visit_receipt.create"),
+    dados: z
+      .object({
+        responsavel: z.string().trim().min(NOME_DO_RESPONSAVEL.min).max(NOME_DO_RESPONSAVEL.max),
+        assinaturaPng: z.base64().max(BASE64_MAX),
+        conteudo: conteudoSchema,
+        sha256: z.string().regex(/^[0-9a-f]{64}$/),
+        termoVersao: z.number().int().positive(),
+        assinadoEm: z.iso.datetime({ offset: true }),
+      })
+      .strict(),
   }),
 ]);
 
@@ -105,6 +168,9 @@ export const pushSchema = z.object({
 });
 
 export type PushInput = z.infer<typeof pushSchema>;
+
+/** `POST finalize` (FL-11 passo 11; DFT-07: só com conexão, fora da fila). */
+export const finalizarSchema = z.object({ visitaId: z.uuid() }).strict();
 
 /** Cabeçalhos de toda chamada (05 §6.4). */
 export const cabecalhosSchema = z.object({

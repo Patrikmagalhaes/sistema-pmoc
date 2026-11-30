@@ -6,6 +6,7 @@ import { arquivosDeps } from "./arquivos";
 import { sessaoAtual } from "./auth/sessao";
 import type { RequestContext } from "./context";
 import { getDatabase } from "./db";
+import { gerarPdfComprovante } from "./pdf/comprovante";
 import { recusaSemProtecao } from "./rota";
 
 /**
@@ -42,22 +43,26 @@ export async function entradaDoSync(
   return {
     ctx: s.ctx,
     cab: { aparelhoId: aparelhoId.data, versao, userAgent: req.headers.get("user-agent") },
-    deps: { db: getDatabase(), arquivos: arquivosDeps() },
+    deps: { db: getDatabase(), arquivos: arquivosDeps(), gerarPdfComprovante },
   };
 }
 
 /** Erro conhecido do serviço → resposta JSON com o status dele; o resto sobe (500). */
 export function respostaDeErro(e: unknown): Response {
   if (e instanceof ErroExecucao) {
-    return Response.json({ codigo: e.codigo, mensagem: e.message }, { status: e.status });
+    const corpo = { codigo: e.codigo, mensagem: e.message, faltantes: e.faltantes };
+    return Response.json(corpo, { status: e.status });
   }
   throw e;
 }
 
 export const SEM_CACHE = { "cache-control": "no-store" } as const;
 
-/** Implementação: corpo máximo das chamadas JSON (lote de 100 operações de texto; fotos vão à parte). */
-const CORPO_MAX = 1024 * 1024;
+/**
+ * Implementação: corpo máximo das chamadas JSON (lote de 100 operações de texto, ou o comprovante com a
+ * assinatura em base64, até 400 KB; fotos vão à parte). O app envia o comprovante em lote próprio.
+ */
+const CORPO_MAX = 2 * 1024 * 1024;
 
 /** Corpo JSON da chamada, ou a resposta de recusa (413 grande demais, 400 JSON inválido). */
 export async function lerJson(req: Request): Promise<unknown> {

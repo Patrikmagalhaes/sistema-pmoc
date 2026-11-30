@@ -1,6 +1,15 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { FOTO, MENSAGEM_FOTO, problemaNaFoto, problemaNoRascunho } from "@/lib/execucao";
+import { ASSINATURA_BYTES_MAX, textoDoComprovante } from "@/lib/comprovante";
+import {
+  aRegistrar,
+  type FaltantesDaAtividade,
+  FOTO,
+  faltantesDaVisita,
+  MENSAGEM_FOTO,
+  problemaNaFoto,
+  problemaNoRascunho,
+} from "@/lib/execucao";
 import { descreverDispositivo } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
 import { jsonCanonico } from "@/lib/json-canonico";
@@ -8,12 +17,16 @@ import {
   type ArquivosDeps,
   confirmarEnvioAutorizadoNaTransacao,
   ErroArquivos,
+  gravarArquivoGeradoNaTransacao,
   type PreparoEnvio,
+  pngBemFormado,
   prepararEnvioAutorizado,
 } from "@/modules/arquivos";
+import { criarRascunhoNaTransacao } from "@/modules/relatorios";
 import type { RequestContext } from "@/server/context";
 import type { Database, Tx } from "@/server/db";
 import { restricaoViolada } from "@/server/db/errors";
+import type { EntradaPdfComprovante } from "@/server/pdf/comprovante";
 import { janelaDeDatas, SINCRONIZACAO } from "./domain/janela";
 import {
   type Decisao,
@@ -24,6 +37,7 @@ import {
 } from "./domain/resolveConflict";
 import * as repo from "./repo";
 import {
+  finalizarSchema,
   fotoSchema,
   type OperacaoRecebida,
   operacaoSchema,
@@ -40,8 +54,10 @@ import {
 
 export interface ExecucaoDeps {
   db: Database;
-  /** Só para as fotos (05 §6.4 `photos/*`). */
+  /** Fotos (05 §6.4 `photos/*`) e comprovante (`visit_receipt.create`). */
   arquivos?: ArquivosDeps;
+  /** PDF do comprovante, gerado ao receber (05 §6.9; RN-188). */
+  gerarPdfComprovante?: (e: EntradaPdfComprovante) => Promise<Buffer>;
 }
 
 export interface Cabecalhos {
@@ -55,13 +71,19 @@ export type CodigoErroExecucao =
   | "APARELHO_DE_OUTRO_USUARIO"
   | "DADOS_INVALIDOS"
   | "NAO_ENCONTRADA"
-  | "FOTO_RECUSADA";
+  | "FOTO_RECUSADA"
+  | "VISITA_JA_REGISTRADA"
+  | "VISITA_CANCELADA"
+  | "VISITA_NAO_INICIADA"
+  | "FALTANTES";
 
 export class ErroExecucao extends Error {
   constructor(
     readonly codigo: CodigoErroExecucao,
     readonly status: number,
     mensagem: string,
+    /** E-11.13: o que falta, para o TL-204 apontar cada item. */
+    readonly faltantes?: FaltantesDaAtividade[],
   ) {
     super(mensagem);
   }
@@ -76,7 +98,9 @@ export type CodigoErroDaOperacao =
   | "OBSERVACAO_VAZIA"
   | "LIMITE_DE_FOTOS"
   | "FOTO_NAO_RECEBIDA"
-  | "FOTO_DIVERGENTE";
+  | "FOTO_DIVERGENTE"
+  | "COMPROVANTE_INVALIDO"
+  | "COMPROVANTE_JA_ENVIADO";
 
 /** Textos mostrados no app (E-11.2, E-11.14, CF-08; os demais são da UI). */
 export const MENSAGEM_SYNC: Record<CodigoErroDaOperacao | MotivoNaoAplicado, string> = {
@@ -88,6 +112,8 @@ export const MENSAGEM_SYNC: Record<CodigoErroDaOperacao | MotivoNaoAplicado, str
   LIMITE_DE_FOTOS: MENSAGEM_FOTO.LIMITE,
   FOTO_NAO_RECEBIDA: "A foto não chegou ao servidor. Ela será enviada de novo.",
   FOTO_DIVERGENTE: "A foto chegou diferente do aparelho. Ela será enviada de novo.",
+  COMPROVANTE_INVALIDO: "Não foi possível enviar o comprovante. Colete de novo.", // TL-206
+  COMPROVANTE_JA_ENVIADO: "Esta visita já tem um comprovante enviado.",
   VISITA_JA_REGISTRADA: "Esta visita já foi registrada pelo escritório.",
   VISITA_CANCELADA: "Esta visita foi cancelada pelo escritório.",
   VISITA_REATRIBUIDA: "Esta visita não está mais com você.",
@@ -367,6 +393,8 @@ async function situacaoDaOperacao(
       }
       return { visita, entrada: { equipamentoAtivo: e.ativo, observacaoExiste: false } };
     }
+    case "visit_receipt.create":
+      return { visita, entrada: { equipamentoAtivo: true, observacaoExiste: false } };
     case "photo.delete": {
       const f = await repo.fotoParaSync(tx, op.visitaId, op.dados.fotoId);
       return {
@@ -453,6 +481,7 @@ async function aplicar(
         natureza,
         ...registro,
         horaAparelho: op.horaAparelho,
+        tecnicoId,
       });
       return r.rowVersion;
     }
@@ -469,6 +498,7 @@ async function aplicar(
         equipamentoId: op.dados.equipamentoId,
         observacao: texto,
         horaAparelho: op.horaAparelho,
+        tecnicoId,
       });
       return r.rowVersion;
     }
@@ -477,6 +507,8 @@ async function aplicar(
       return null;
     case "photo.create":
       return criarFoto(x, op, situacao.visita);
+    case "visit_receipt.create":
+      return criarComprovante(x, op, situacao.visita);
   }
 }
 
@@ -515,6 +547,77 @@ async function criarFoto(
     arquivoId: arquivo.id,
     capturadaEm: op.dados.capturadaEm,
     legenda: op.dados.legenda?.trim() || null,
+    tecnicoId: x.tecnicoId,
+  });
+  return null;
+}
+
+/**
+ * RN-189, AF-10 (05 §6.9): comprovante coletado no aparelho. Confere o `sha256` do conteúdo exibido
+ * (diferença = 422, 03 §2.11), a imagem PNG e a versão do termo; grava a imagem e o PDF, gerado aqui
+ * na mesma requisição, com o cliente da visita (AF-06), e o `visit_receipt`.
+ */
+async function criarComprovante(
+  x: Execucao,
+  op: Extract<OperacaoRecebida, { operacao: "visit_receipt.create" }>,
+  visita: repo.VisitaParaSync,
+): Promise<null> {
+  const { tx, deps, tecnicoId } = x;
+  const arquivos = deps.arquivos;
+  const gerarPdf = deps.gerarPdfComprovante;
+  if (!arquivos || !gerarPdf) {
+    throw new Error("visit_receipt.create sem as dependências de arquivos e PDF");
+  }
+  const d = op.dados;
+  const ja = await repo.comprovanteDaVisita(tx, op.visitaId);
+  if (ja) {
+    const mesmo =
+      ja.sha256 === d.sha256 &&
+      ja.responsavel === d.responsavel &&
+      ja.assinadoEm === new Date(d.assinadoEm).toISOString();
+    if (mesmo) return null; // o mesmo comprovante, por outra chave
+    throw new ErroNaOperacao("COMPROVANTE_JA_ENVIADO"); // um por visita (03 §2.11)
+  }
+  const assinatura = Buffer.from(d.assinaturaPng, "base64");
+  const termo = await repo.textoDaVersao(tx, "TERMO_COMPROVANTE", d.termoVersao);
+  if (
+    d.conteudo.visitaId !== op.visitaId ||
+    sha256(textoDoComprovante(d.conteudo)) !== d.sha256 ||
+    assinatura.length > ASSINATURA_BYTES_MAX ||
+    !pngBemFormado(assinatura) ||
+    termo === null
+  ) {
+    throw new ErroNaOperacao("COMPROVANTE_INVALIDO");
+  }
+  const recebidoEm = await repo.agoraNoBanco(tx);
+  const pdf = await gerarPdf({
+    conteudo: d.conteudo,
+    termo,
+    responsavel: d.responsavel,
+    assinatura,
+    assinadoEm: new Date(d.assinadoEm),
+    recebidoEm,
+    sha256: d.sha256,
+  });
+  const gravar = (tipo: "COMPROVANTE_ASSINATURA_IMG" | "COMPROVANTE_PDF", bytes: Buffer) =>
+    gravarArquivoGeradoNaTransacao(
+      tx,
+      { tipo, clienteId: visita.clienteId, bytes },
+      arquivos.armazenamento,
+      recebidoEm,
+    );
+  const imagem = await gravar("COMPROVANTE_ASSINATURA_IMG", assinatura);
+  const arquivoPdf = await gravar("COMPROVANTE_PDF", pdf);
+  await repo.inserirComprovante(tx, {
+    visitaId: op.visitaId,
+    tecnicoId,
+    responsavel: d.responsavel,
+    assinaturaArquivoId: imagem.id,
+    conteudo: d.conteudo,
+    sha256: d.sha256,
+    termoVersao: d.termoVersao,
+    assinadoEm: d.assinadoEm,
+    pdfArquivoId: arquivoPdf.id,
   });
   return null;
 }
@@ -580,4 +683,74 @@ export async function confirmarFoto(
   if (!op.success) throw new ErroExecucao("DADOS_INVALIDOS", 422, MENSAGEM_SYNC.DADOS_INVALIDOS);
   await deps.db.withTransaction(ctx, (tx) => registrarAparelhoNaTransacao(tx, tecnicoId, cab));
   return aplicarOperacao(ctx, tecnicoId, cab.aparelhoId, op.data, deps);
+}
+
+// ---------------------------------------------------------------- finalização (FL-11 passo 11)
+
+/** Textos do TL-204 (E-11.13; os de E-11.2 e E-11.14 estão em `MENSAGEM_SYNC`). */
+export const MENSAGEM_FALTANTES = "Faltam dados para finalizar. Confira os itens apontados.";
+
+export interface VisitaFinalizada {
+  visitaId: string;
+  rowVersion: number;
+  /** `execution_date` (`YYYY-MM-DD`). */
+  dataDeExecucao: string;
+}
+
+/**
+ * `POST finalize` (FL-11 passo 11; RN-085 a RN-087; VR-1): só com conexão e fora da fila (DFT-07). Em
+ * uma transação: confere com os dados do servidor o que falta (E-11.13), registra a visita pelo app,
+ * finaliza os registros das ocorrências a registrar (o trigger leva cada uma a `OK`/`NOK`, inclusive
+ * `PENDENTE`) e cria o relatório em rascunho. Só o técnico atual da visita (404 para os demais,
+ * RN-162). Repetir depois de finalizar pelo app devolve o mesmo resultado (resposta perdida na rede).
+ */
+export async function finalizarVisita(
+  ctx: RequestContext,
+  cab: Cabecalhos,
+  corpo: unknown,
+  deps: ExecucaoDeps,
+): Promise<VisitaFinalizada> {
+  const tecnicoId = exigirTecnico(ctx);
+  const p = finalizarSchema.safeParse(corpo);
+  if (!p.success) throw new ErroExecucao("DADOS_INVALIDOS", 422, MENSAGEM_SYNC.DADOS_INVALIDOS);
+  const { visitaId } = p.data;
+  return deps.db.withTransaction(ctx, async (tx) => {
+    await registrarAparelhoNaTransacao(tx, tecnicoId, cab);
+    const v = await repo.visitaParaFinalizar(tx, visitaId);
+    if (v?.estado === "REGISTRADA" && v.canal === "APP_TECNICO" && v.finalizadaPor === tecnicoId) {
+      return { visitaId, rowVersion: v.rowVersion, dataDeExecucao: v.dataDeExecucao ?? "" };
+    }
+    if (!v || v.tecnicoId !== tecnicoId) {
+      throw new ErroExecucao("NAO_ENCONTRADA", 404, MENSAGEM_SYNC.NAO_ENCONTRADA); // E-11.2
+    }
+    if (v.estado === "REGISTRADA") {
+      // E-11.14 (DFT-08): o ADM finalizou pelo painel.
+      throw new ErroExecucao("VISITA_JA_REGISTRADA", 409, MENSAGEM_SYNC.VISITA_JA_REGISTRADA);
+    }
+    if (v.estado === "CANCELADA") {
+      throw new ErroExecucao("VISITA_CANCELADA", 409, MENSAGEM_SYNC.VISITA_CANCELADA);
+    }
+    if (v.estado !== "EM_ANDAMENTO") {
+      throw new ErroExecucao("VISITA_NAO_INICIADA", 422, MENSAGEM_SYNC.VISITA_NAO_INICIADA);
+    }
+    const d = await repo.dadosParaFinalizar(tx, visitaId);
+    const abertas = d.atividades.filter((a) => aRegistrar(a.estado));
+    const faltantes = faltantesDaVisita(
+      abertas,
+      new Map(d.registros.map((r) => [r.ocorrenciaId, r])),
+      new Map(d.fotos.map((f) => [f.equipamentoId, f.n])),
+    );
+    if (faltantes.length > 0) {
+      throw new ErroExecucao("FALTANTES", 422, MENSAGEM_FALTANTES, faltantes); // E-11.13
+    }
+    const r = await repo.registrarVisita(tx, visitaId, tecnicoId);
+    await repo.finalizarRegistros(
+      tx,
+      abertas.map((a) => a.ocorrenciaId),
+      tecnicoId,
+      r.dataDeExecucao,
+    );
+    await criarRascunhoNaTransacao(tx, visitaId, tecnicoId); // VR-1
+    return { visitaId, rowVersion: r.rowVersion, dataDeExecucao: r.dataDeExecucao };
+  });
 }

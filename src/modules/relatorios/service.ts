@@ -2,7 +2,7 @@ import "server-only";
 import { type FiltrosDoPainel, type GrupoDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
 import { can } from "@/modules/autorizacao";
 import type { RequestContext } from "@/server/context";
-import type { Database } from "@/server/db";
+import type { Database, Tx } from "@/server/db";
 import { DIAS_AGUARDANDO_ASSINATURA, diasAguardando } from "./domain/painel";
 import * as repo from "./repo";
 
@@ -49,4 +49,12 @@ export async function listarRelatoriosAguardando(
     ...r,
     linhas: r.linhas.map((l) => ({ ...l, dias: diasAguardando(l.enviadoEm, agora) })),
   };
+}
+
+/**
+ * VR-1: ao ir para `REGISTRADA`, a visita ganha o relatório em rascunho (versão 1). Na transação de
+ * quem finaliza (app do técnico, RN-086; painel do ADM, RN-090), que já conferiu a permissão.
+ */
+export function criarRascunhoNaTransacao(tx: Tx, visitaId: string, autorId: string): Promise<void> {
+  return repo.criarRascunho(tx, visitaId, autorId);
 }

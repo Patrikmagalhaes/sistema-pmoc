@@ -360,6 +360,11 @@ const ROTAS: Record<string, Caso> = {
     arquivo: "tests/integration/sync.test.ts",
     teste: "B13: ocorrência de outra visita não é gravada pela visita do técnico (404)",
   },
+  "sync/v1/finalize": {
+    tipo: "VISITA_DO_TECNICO",
+    arquivo: "tests/integration/sync.test.ts",
+    teste: "B13: o técnico B não finaliza a visita do A (404); ADM não usa a rota (403)",
+  },
   // Better Auth (AF-04): login, senha e segundo fator, cobertos pelo S-04 e pelos testes de acesso
   "auth/[...all]": {
     tipo: "SEM_SESSAO",
