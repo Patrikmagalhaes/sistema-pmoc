@@ -40,13 +40,16 @@ await pg.start();
 const url = (u: string, p: string) => `postgres://${u}:${p}@localhost:${PORTA_PG}/pmoc`;
 const appUrl = url("app_rw", "app_pw");
 
+if (primeiraVez) await pg.createDatabase("pmoc");
+// Sempre: aplica só as migrações pendentes, para a demonstração antiga acompanhar o esquema.
+await runMigrations({
+  adminUrl: url("postgres", "postgres"),
+  ownerUrl: url("pmoc_owner", "owner_pw"),
+  passwords: { pmoc_owner: "owner_pw", app_rw: "app_pw", backup_ro: "backup_pw" },
+  log: console.log,
+});
+
 if (primeiraVez) {
-  await pg.createDatabase("pmoc");
-  await runMigrations({
-    adminUrl: url("postgres", "postgres"),
-    ownerUrl: url("pmoc_owner", "owner_pw"),
-    passwords: { pmoc_owner: "owner_pw", app_rw: "app_pw", backup_ro: "backup_pw" },
-  });
   const db = createDatabase(appUrl, { max: 2 });
   await seedDevelopment(db);
   // Empresa, RT, certificado A1 de teste, biblioteca, cliente, equipamentos, contrato e PMOC em rascunho.
