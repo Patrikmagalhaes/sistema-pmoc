@@ -1047,6 +1047,19 @@ Observação: a Lei 14.063/2020 define assinatura simples, avançada e qualifica
 | Esquema e papéis | O esquema `pgboss` é criado pelo dono com `getConstructionPlans("pgboss")` e as filas com `createQueue` (sem `partition: true` é só uma linha em `pgboss.queue`; com ela, vira tabela própria, isto é, DDL), ambos em migração (MG-01), para a lista de filas e suas opções ficar versionada. O processador roda como `app_rw` com `USAGE` no esquema, DML nas tabelas, `USAGE, SELECT` nas sequências e `EXECUTE` nas funções. O pg-boss usa o driver `pg` próprio (dependência dele), separado do postgres.js da aplicação. |
 | Pendente (Supabase) | Conectar pela **conexão direta** (ou pooler em modo sessão), não pelo pooler em modo transação; conferir o limite de conexões com o cron a cada minuto. |
 
+**Resultado do S-06 – parte automática (teste `tests/spikes/s06.test.ts`, Chromium do Playwright, Serwist 9.5.13 e Dexie 4.4.6, 29/11/2026): APROVADO.** Parte no aparelho (iPhone e Android, roteiro `docs/runbooks/spike-s06.md`): **pendente**. O critério do S-06 só fecha no iPhone.
+
+| Item | Resultado |
+|---|---|
+| Desenho | Página própria do spike (`tests/spikes/s06/`), fora do app: núcleo do `serwist` no service worker (o mesmo que o `@serwist/next` empacota), lista do precache com revisão = sha256 de cada arquivo, `/api/*` sempre pela rede. Servidor Node só em 127.0.0.1 e túnel da Cloudflare (URL https temporária, sem conta) para o celular. |
+| Banco local | Metadados (`fotos`) e `Blob` (`arquivos`) em tabelas Dexie separadas: contar e somar 1.000 fotos não lê os 300 MB, e o `Blob` sai na mesma transação em que a foto vira `ENVIADA` (OF-05). Levar esse desenho para a tabela `photos` da §6.3. |
+| Abre sem rede | Depois de instalado, o app abre offline, recarrega e "fecha e reabre" sem perder nada; foto nova e o enchimento funcionam offline. |
+| Foto | PNG 3000×2000 → JPEG 1600×1067, qualidade 0,7 (`createImageBitmap` com `imageOrientation: "from-image"`; se falhar, `<img>.decode()`). Valores isolados em `FOTO` (`tests/spikes/s06/pagina/fotos.ts`), que vai para `src/pwa/photos.ts`. |
+| Envio | Uma foto por vez; o servidor confere o `sha256` antes de aceitar (422 se diferente); falha de rede não apaga nada; reenvio é idempotente; "Conferir" compara tudo o que o aparelho criou com o que o servidor recebeu. |
+| Tipos do service worker | `/// <reference lib="webworker" />` no `sw.ts` convive com a lib `dom` no TypeScript 7 (`tsc --noEmit` passa). |
+| Pendente (aparelho) | Instalar na tela de início; câmera; o que o iOS entrega da galeria (HEIC ou JPEG, com e sem `image/heic` no `accept`) e se converte; 300 MB; `persist()` concedido; abrir offline em 3 dias distintos; envio completo e "Nada perdido" ao reconectar. |
+| Para a Etapa 6 | Integrar ao Next 16 pelo "configurator mode" do Serwist (`@serwist/next` + `@serwist/cli`, `next build && serwist build`), que funciona com o Turbopack; conferir no PC com Playwright. |
+
 ---
 
 ## 11. Fontes (consultadas em 17/10/2026)

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Spike S-06</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icone-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="S-06" />
+    <meta name="theme-color" content="#0f5c4c" />
+    <style>
+      :root {
+        --fundo: #f6f7f7;
+        --texto: #16201e;
+        --suave: #5b6966;
+        --caixa: #ffffff;
+        --borda: #d8dedc;
+        --marca: #0f5c4c;
+        --ok: #1f7a3a;
+        --erro: #b3261e;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fundo: #111614;
+          --texto: #e6ecea;
+          --suave: #9aa8a4;
+          --caixa: #1a211f;
+          --borda: #2c3633;
+          --marca: #5fc0a6;
+          --ok: #6fd08c;
+          --erro: #ff8a80;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+        font: 16px/1.45 system-ui, -apple-system, sans-serif;
+        background: var(--fundo);
+        color: var(--texto);
+      }
+      h1 { font-size: 1.25rem; margin: 0 0 4px; }
+      p.sub { margin: 0 0 16px; color: var(--suave); font-size: 0.9rem; }
+      section {
+        background: var(--caixa);
+        border: 1px solid var(--borda);
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 12px;
+      }
+      h2 { font-size: 1rem; margin: 0 0 10px; }
+      .acoes { display: grid; gap: 8px; }
+      button, label.botao {
+        display: block;
+        width: 100%;
+        min-height: 48px;
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--marca);
+        background: var(--marca);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        text-align: center;
+        cursor: pointer;
+      }
+      @media (prefers-color-scheme: dark) { button, label.botao { color: #08211b; } }
+      button.secundario { background: transparent; color: var(--marca); }
+      button.perigo { background: transparent; border-color: var(--erro); color: var(--erro); }
+      button:disabled { opacity: 0.5; }
+      label.botao input { display: none; }
+      #mensagem { min-height: 1.5em; margin: 0 0 12px; font-weight: 600; }
+      #mensagem[data-tipo="ok"] { color: var(--ok); }
+      #mensagem[data-tipo="erro"] { color: var(--erro); }
+      dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 0.9rem; }
+      dt { color: var(--suave); }
+      dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      #miniaturas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      figure { margin: 0; font-size: 0.75rem; color: var(--suave); }
+      figure img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+      input[type="url"] {
+        width: 100%;
+        min-height: 44px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--borda);
+        background: var(--fundo);
+        color: var(--texto);
+        font: inherit;
+      }
+      small { color: var(--suave); display: block; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <h1>Spike S-06 – PWA no celular</h1>
+    <p class="sub">Teste técnico com dados fictícios. Siga o roteiro mostrado no terminal do PC.</p>
+    <p id="mensagem" role="status" aria-live="polite"></p>
+
+    <section>
+      <h2>Fotos</h2>
+      <div class="acoes">
+        <label class="botao">Tirar foto (câmera)
+          <input id="camera" type="file" accept="image/*" capture="environment" />
+        </label>
+        <label class="botao">Escolher da galeria
+          <input id="galeria" type="file" accept="image/*" multiple />
+        </label>
+        <label class="botao">Galeria pedindo HEIC
+          <input id="galeria-heic" type="file" accept="image/heic,image/heif,image/*" multiple />
+        </label>
+        <button id="encher" type="button" class="secundario">Encher de fotos</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Estado do aparelho</h2>
+      <dl id="painel"></dl>
+    </section>
+
+    <section>
+      <h2>Envio</h2>
+      <label for="servidor">Servidor</label>
+      <input id="servidor" type="url" inputmode="url" autocomplete="off" />
+      <small>Se o endereço do túnel mudou, cole aqui o novo antes de enviar.</small>
+      <div class="acoes" style="margin-top: 10px">
+        <button id="enviar" type="button">Enviar tudo</button>
+        <button id="conferir" type="button" class="secundario">Conferir com o servidor</button>
+        <button id="relatorio" type="button" class="secundario">Enviar relatório ao PC</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Ajustes</h2>
+      <div class="acoes">
+        <button id="persistir" type="button" class="secundario">Pedir armazenamento persistente</button>
+        <button id="reiniciar" type="button" class="perigo">Apagar tudo e recomeçar</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Últimas fotos reais</h2>
+      <div id="miniaturas"></div>
+    </section>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
