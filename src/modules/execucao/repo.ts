@@ -1,0 +1,461 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import type { Tx } from "@/server/db";
+import type { MotivoDeRevisao } from "./domain/resolveConflict";
+
+/** MOD-03: único arquivo do módulo `execucao` que fala com o banco. Sempre dentro de `withTransaction`. */
+
+// ---------------------------------------------------------------- aparelho (03 §2.11 `device`)
+
+/**
+ * Registra o aparelho na primeira chamada e atualiza versão e descrição nas seguintes. Devolve
+ * `false` se o mesmo `id` já pertence a outro usuário (o servidor recusa com 409, 03 §2.11).
+ */
+export async function registrarAparelho(
+  tx: Tx,
+  a: { id: string; userId: string; versao: string; descricao: string | null },
+): Promise<boolean> {
+  const r = await tx.execute(sql`INSERT INTO device (id, user_id, app_version, label)
+    VALUES (${a.id}, ${a.userId}, ${a.versao}, ${a.descricao})
+    ON CONFLICT (id) DO UPDATE SET app_version = EXCLUDED.app_version,
+      label = coalesce(EXCLUDED.label, device.label)
+    WHERE device.user_id = EXCLUDED.user_id
+    RETURNING id`);
+  return r.length > 0;
+}
+
+/** Fila informada pelo aparelho no push (AF-03; decisão C3) e hora da última sincronização. */
+export async function atualizarFilaDoAparelho(
+  tx: Tx,
+  id: string,
+  f: { pendentes: number; maisAntigaEm: string | null; sincronizou: boolean },
+): Promise<void> {
+  await tx.execute(sql`UPDATE device SET pending_operations = ${f.pendentes},
+      oldest_pending_at = ${f.maisAntigaEm}::timestamptz,
+      last_sync_at = CASE WHEN ${f.sincronizou} THEN now() ELSE last_sync_at END
+    WHERE id = ${id}`);
+}
+
+export async function marcarSincronizado(tx: Tx, id: string): Promise<void> {
+  await tx.execute(sql`UPDATE device SET last_sync_at = now() WHERE id = ${id}`);
+}
+
+// ---------------------------------------------------------------- janela do técnico (05 §6.7)
+
+export interface VisitaNaJanela {
+  id: string;
+  /** Maior hora de alteração da visita e do que ela carrega (para o `pull` por cursor). */
+  versao: string;
+}
+
+/**
+ * Visitas do técnico no aparelho (05 §6.2): `AGENDADA` com data entre `de` e `ate` e todas as
+ * `EM_ANDAMENTO`. Datas `YYYY-MM-DD` de São Paulo.
+ */
+export async function janelaDoTecnico(
+  tx: Tx,
+  tecnicoId: string,
+  de: string,
+  ate: string,
+): Promise<VisitaNaJanela[]> {
+  const r = await tx.execute(sql`SELECT v.id,
+      greatest(v.updated_at, s.updated_at,
+        (SELECT max(greatest(vo.created_at, coalesce(vo.removed_at, vo.created_at), o.updated_at,
+                e.updated_at, pa.updated_at))
+           FROM visit_occurrence vo
+           JOIN occurrence o ON o.id = vo.occurrence_id
+           JOIN equipment e ON e.id = o.equipment_id
+           JOIN pmoc_activity pa ON pa.id = o.pmoc_activity_id
+          WHERE vo.visit_id = v.id),
+        (SELECT max(updated_at) FROM occurrence_record WHERE visit_id = v.id),
+        (SELECT max(updated_at) FROM visit_equipment_note WHERE visit_id = v.id),
+        (SELECT max(updated_at) FROM photo WHERE visit_id = v.id),
+        (SELECT created_at FROM visit_receipt WHERE visit_id = v.id)) AS versao
+    FROM visit v JOIN site s ON s.id = v.site_id
+    WHERE v.technician_user_id = ${tecnicoId} AND v.deleted_at IS NULL
+      AND (v.status = 'EM_ANDAMENTO'
+        OR (v.status = 'AGENDADA' AND v.scheduled_date BETWEEN ${de}::date AND ${ate}::date))
+    ORDER BY v.scheduled_date, v.scheduled_time NULLS LAST, v.id`);
+  return (r as unknown as { id: string; versao: Date | string }[]).map((x) => ({
+    id: x.id,
+    versao: new Date(x.versao).toISOString(),
+  }));
+}
+
+/** Cursor do próximo `pull`: hora do banco menos uma folga para transações ainda abertas. */
+export async function cursorAgora(tx: Tx, folgaSegundos: number): Promise<string> {
+  const r = await tx.execute(sql`SELECT now() - make_interval(secs => ${folgaSegundos}) AS c`);
+  return new Date((r[0] as { c: Date | string }).c).toISOString();
+}
+
+export interface VisitaDoAparelho {
+  id: string;
+  rowVersion: number;
+  estado: "AGENDADA" | "EM_ANDAMENTO";
+  /** Agenda atual (vai em cada operação como `agendaVista`, CF-01). */
+  agenda: { tecnicoId: string; data: string; horario: string | null };
+  mesReferencia: string;
+  iniciadaEm: string | null;
+  local: {
+    id: string;
+    codigo: string;
+    nome: string;
+    telefone: string | null;
+    logradouro: string;
+    numero: string | null;
+    complemento: string | null;
+    bairro: string | null;
+    cidade: string;
+    uf: string;
+    cep: string;
+  };
+  equipamentos: {
+    id: string;
+    tag: string;
+    tipo: string;
+    grupo: string;
+    ambiente: string;
+    marca: string | null;
+    modelo: string | null;
+    ativo: boolean;
+  }[];
+  /** Ocorrências com vínculo ativo na visita, na ordem RN-051. */
+  atividades: {
+    ocorrenciaId: string;
+    equipamentoId: string;
+    titulo: string;
+    natureza: "VERIFICACAO" | "MEDICAO";
+    unidade: string | null;
+    exigeFoto: boolean;
+    estado: string;
+    /** `YYYY-MM-DD`, 1º dia do mês da ocorrência (etiqueta "Pendente de {mês}", RN-064). */
+    mesReferencia: string;
+  }[];
+  registros: {
+    id: string;
+    ocorrenciaId: string;
+    resultado: "OK" | "NOK" | null;
+    valorMedido: number | null;
+    requerCorretiva: boolean;
+    observacao: string | null;
+    rowVersion: number;
+  }[];
+  observacoes: { id: string; equipamentoId: string; observacao: string; rowVersion: number }[];
+  fotos: {
+    id: string;
+    equipamentoId: string;
+    ocorrenciaId: string | null;
+    legenda: string | null;
+  }[];
+  comprovanteEnviadoEm: string | null;
+}
+
+/** Dados das visitas para o aparelho (05 §6.2): local, equipamentos, atividades e o já gravado. */
+export async function visitasParaOAparelho(tx: Tx, ids: string[]): Promise<VisitaDoAparelho[]> {
+  if (ids.length === 0) return [];
+  const r = await tx.execute(sql`SELECT v.id, v.row_version AS "rowVersion", v.status AS estado,
+      json_build_object('tecnicoId', v.technician_user_id,
+        'data', to_char(v.scheduled_date, 'YYYY-MM-DD'),
+        'horario', to_char(v.scheduled_time, 'HH24:MI')) AS agenda,
+      to_char(v.reference_month, 'YYYY-MM-DD') AS "mesReferencia",
+      v.started_at AS "iniciadaEm",
+      json_build_object('id', s.id, 'codigo', s.code, 'nome', s.name, 'telefone', s.phone,
+        'logradouro', s.address_street, 'numero', s.address_number,
+        'complemento', s.address_complement, 'bairro', s.address_neighborhood,
+        'cidade', s.address_city, 'uf', s.address_state, 'cep', s.address_zip) AS local,
+      coalesce((SELECT json_agg(json_build_object('id', e.id, 'tag', e.tag, 'tipo', et.name,
+            'grupo', eg.name, 'ambiente', e.location_description, 'marca', e.brand,
+            'modelo', e.model, 'ativo', e.status = 'ATIVO') ORDER BY e.tag)
+          FROM equipment e
+          JOIN equipment_type et ON et.id = e.equipment_type_id
+          JOIN equipment_group eg ON eg.id = e.equipment_group_id
+         WHERE e.id IN (SELECT o.equipment_id FROM visit_occurrence vo
+                          JOIN occurrence o ON o.id = vo.occurrence_id
+                         WHERE vo.visit_id = v.id AND vo.removed_at IS NULL)), '[]') AS equipamentos,
+      coalesce((SELECT json_agg(json_build_object('ocorrenciaId', o.id,
+            'equipamentoId', o.equipment_id, 'titulo', pa.title, 'natureza', pa.nature,
+            'unidade', pa.unit, 'exigeFoto', pa.requires_photo, 'estado', o.status,
+            'mesReferencia', to_char(o.reference_month, 'YYYY-MM-DD'))
+            ORDER BY e.tag, pa.display_order, o.month_index)
+          FROM visit_occurrence vo
+          JOIN occurrence o ON o.id = vo.occurrence_id
+          JOIN equipment e ON e.id = o.equipment_id
+          JOIN pmoc_activity pa ON pa.id = o.pmoc_activity_id
+         WHERE vo.visit_id = v.id AND vo.removed_at IS NULL), '[]') AS atividades,
+      coalesce((SELECT json_agg(json_build_object('id', r.id, 'ocorrenciaId', r.occurrence_id,
+            'resultado', r.result, 'valorMedido', r.measured_value,
+            'requerCorretiva', r.requires_corrective, 'observacao', r.observation,
+            'rowVersion', r.row_version))
+          FROM occurrence_record r WHERE r.visit_id = v.id), '[]') AS registros,
+      coalesce((SELECT json_agg(json_build_object('id', n.id, 'equipamentoId', n.equipment_id,
+            'observacao', n.observation, 'rowVersion', n.row_version))
+          FROM visit_equipment_note n WHERE n.visit_id = v.id), '[]') AS observacoes,
+      coalesce((SELECT json_agg(json_build_object('id', p.id, 'equipamentoId', p.equipment_id,
+            'ocorrenciaId', p.occurrence_id, 'legenda', p.caption) ORDER BY p.created_at)
+          FROM photo p WHERE p.visit_id = v.id AND p.deleted_at IS NULL), '[]') AS fotos,
+      (SELECT created_at FROM visit_receipt WHERE visit_id = v.id) AS "comprovanteEnviadoEm"
+    FROM visit v JOIN site s ON s.id = v.site_id
+    WHERE v.id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)::uuid)
+    ORDER BY v.scheduled_date, v.scheduled_time NULLS LAST, v.id`);
+  return (r as unknown as VisitaDoAparelho[]).map((v) => ({
+    ...v,
+    iniciadaEm: v.iniciadaEm ? new Date(v.iniciadaEm).toISOString() : null,
+    comprovanteEnviadoEm: v.comprovanteEnviadoEm
+      ? new Date(v.comprovanteEnviadoEm).toISOString()
+      : null,
+    registros: v.registros.map((x) => ({
+      ...x,
+      valorMedido: x.valorMedido === null ? null : Number(x.valorMedido),
+    })),
+  }));
+}
+
+/** Texto padrão vigente (maior versão; 03 §2.11 `standard_text`). */
+export async function textoVigente(
+  tx: Tx,
+  codigo: "TERMO_COMPROVANTE",
+): Promise<{ versao: number; texto: string } | null> {
+  const r = await tx.execute(sql`SELECT version AS versao, body AS texto FROM standard_text
+    WHERE code = ${codigo} ORDER BY version DESC LIMIT 1`);
+  return (r[0] as { versao: number; texto: string } | undefined) ?? null;
+}
+
+// ---------------------------------------------------------------- idempotência (03 §2.11; DM-22)
+
+export type ChaveReservada =
+  | { tipo: "NOVA" }
+  | {
+      tipo: "EXISTENTE";
+      userId: string;
+      operacao: string;
+      sha256: string;
+      status: number;
+      resposta: unknown;
+    };
+
+/**
+ * Reserva a chave na transação da operação. Duas requisições com a mesma chave: a segunda espera
+ * a primeira terminar (índice único) e então lê a resposta gravada.
+ */
+export async function reservarChave(
+  tx: Tx,
+  c: { chave: string; userId: string; operacao: string; sha256: string; diasDeValidade: number },
+): Promise<ChaveReservada> {
+  const r = await tx.execute(sql`INSERT INTO idempotency_key (key, user_id, operation,
+      request_sha256, response_status, expires_at)
+    VALUES (${c.chave}, ${c.userId}, ${c.operacao}, ${c.sha256}, 0,
+      now() + make_interval(days => ${c.diasDeValidade}))
+    ON CONFLICT (key) DO NOTHING RETURNING key`);
+  if (r.length > 0) return { tipo: "NOVA" };
+  const e = await tx.execute(sql`SELECT user_id AS "userId", operation AS operacao,
+      request_sha256 AS sha256, response_status AS status, response_body AS resposta
+    FROM idempotency_key WHERE key = ${c.chave}`);
+  const x = e[0] as Omit<Extract<ChaveReservada, { tipo: "EXISTENTE" }>, "tipo">;
+  return { tipo: "EXISTENTE", ...x };
+}
+
+export async function responderChave(
+  tx: Tx,
+  chave: string,
+  status: number,
+  resposta: unknown,
+): Promise<void> {
+  await tx.execute(sql`UPDATE idempotency_key SET response_status = ${status},
+      response_body = ${JSON.stringify(resposta)}::jsonb
+    WHERE key = ${chave}`);
+}
+
+// ---------------------------------------------------------------- estado no servidor (push)
+
+export interface VisitaParaSync {
+  id: string;
+  estado: "A_AGENDAR" | "AGENDADA" | "EM_ANDAMENTO" | "REGISTRADA" | "CANCELADA";
+  tecnicoId: string | null;
+  data: string | null;
+  horario: string | null;
+  /** O técnico da sessão é ou já foi o técnico desta visita (histórico TECNICO, RN-070). */
+  foiDoTecnico: boolean;
+}
+
+/** Visita da operação, travada até o fim da transação. `null` = não existe ou excluída. */
+export async function visitaParaSync(
+  tx: Tx,
+  visitaId: string,
+  tecnicoId: string,
+): Promise<VisitaParaSync | null> {
+  const r = await tx.execute(sql`SELECT v.id, v.status AS estado,
+      v.technician_user_id AS "tecnicoId",
+      to_char(v.scheduled_date, 'YYYY-MM-DD') AS data,
+      to_char(v.scheduled_time, 'HH24:MI') AS horario,
+      (v.technician_user_id = ${tecnicoId} OR EXISTS (
+        SELECT 1 FROM visit_schedule_change h
+         WHERE h.visit_id = v.id AND h.field = 'TECNICO' AND h.new_value = ${tecnicoId}::text
+      )) AS "foiDoTecnico"
+    FROM visit v WHERE v.id = ${visitaId} AND v.deleted_at IS NULL
+    FOR UPDATE OF v`);
+  return (r[0] as VisitaParaSync | undefined) ?? null;
+}
+
+export interface OcorrenciaParaSync {
+  /** Vínculo ativo com esta visita. */
+  naVisita: boolean;
+  estado: "NAO_PREVISTA" | "PREVISTA" | "PENDENTE" | "OK" | "NOK";
+  equipamentoId: string;
+  equipamentoAtivo: boolean;
+  natureza: "VERIFICACAO" | "MEDICAO";
+  registro: { id: string; finalizado: boolean } | null;
+}
+
+/**
+ * Ocorrência que esteve (ou está) nesta visita. `null` = nunca esteve: o aparelho não pode gravar
+ * nela (a resposta é 404, como recurso alheio, RN-162).
+ */
+export async function ocorrenciaParaSync(
+  tx: Tx,
+  visitaId: string,
+  ocorrenciaId: string,
+): Promise<OcorrenciaParaSync | null> {
+  const r = await tx.execute(sql`SELECT
+      EXISTS (SELECT 1 FROM visit_occurrence vo WHERE vo.visit_id = ${visitaId}
+               AND vo.occurrence_id = o.id AND vo.removed_at IS NULL) AS "naVisita",
+      o.status AS estado, e.id AS "equipamentoId", e.status = 'ATIVO' AS "equipamentoAtivo",
+      pa.nature AS natureza,
+      (SELECT json_build_object('id', r.id, 'finalizado', r.finalized_at IS NOT NULL)
+         FROM occurrence_record r WHERE r.occurrence_id = o.id) AS registro
+    FROM occurrence o
+    JOIN equipment e ON e.id = o.equipment_id
+    JOIN pmoc_activity pa ON pa.id = o.pmoc_activity_id
+    WHERE o.id = ${ocorrenciaId}
+      AND EXISTS (SELECT 1 FROM visit_occurrence vo
+                   WHERE vo.visit_id = ${visitaId} AND vo.occurrence_id = o.id)
+    FOR UPDATE OF o`);
+  return (r[0] as OcorrenciaParaSync | undefined) ?? null;
+}
+
+/**
+ * Equipamento que tem (ou teve) ocorrência nesta visita, com a observação já gravada. `null` = não
+ * é da visita (404).
+ */
+export async function equipamentoParaSync(
+  tx: Tx,
+  visitaId: string,
+  equipamentoId: string,
+): Promise<{ ativo: boolean; observacaoId: string | null } | null> {
+  const r = await tx.execute(sql`SELECT e.status = 'ATIVO' AS ativo,
+      (SELECT n.id FROM visit_equipment_note n
+        WHERE n.visit_id = ${visitaId} AND n.equipment_id = e.id) AS "observacaoId"
+    FROM equipment e
+    WHERE e.id = ${equipamentoId}
+      AND EXISTS (SELECT 1 FROM visit_occurrence vo JOIN occurrence o ON o.id = vo.occurrence_id
+                   WHERE vo.visit_id = ${visitaId} AND o.equipment_id = e.id)`);
+  return (r[0] as { ativo: boolean; observacaoId: string | null } | undefined) ?? null;
+}
+
+/** Foto viva da visita, com o equipamento. `null` = não é desta visita ou já excluída. */
+export async function fotoParaSync(
+  tx: Tx,
+  visitaId: string,
+  fotoId: string,
+): Promise<{ equipamentoAtivo: boolean } | null> {
+  const r = await tx.execute(sql`SELECT e.status = 'ATIVO' AS "equipamentoAtivo"
+    FROM photo p JOIN equipment e ON e.id = p.equipment_id
+    WHERE p.id = ${fotoId} AND p.visit_id = ${visitaId} AND p.deleted_at IS NULL
+    FOR UPDATE OF p`);
+  return (r[0] as { equipamentoAtivo: boolean } | undefined) ?? null;
+}
+
+// ---------------------------------------------------------------- gravações (push)
+
+/** RN-080: `AGENDADA` → `EM_ANDAMENTO`; `started_at` é a hora do servidor; a do aparelho é informativa. */
+export async function iniciarVisita(
+  tx: Tx,
+  visitaId: string,
+  tecnicoId: string,
+  horaAparelho: string,
+): Promise<number> {
+  const r = await tx.execute(sql`UPDATE visit SET status = 'EM_ANDAMENTO', started_at = now(),
+      started_by_user_id = ${tecnicoId}, device_started_at = ${horaAparelho}::timestamptz
+    WHERE id = ${visitaId} AND status = 'AGENDADA' RETURNING row_version`);
+  return (r[0] as { row_version: number }).row_version;
+}
+
+/**
+ * Registro em rascunho (RN-084), um por ocorrência (DM-06). O `id` do aparelho vale só na criação;
+ * natureza e unidade vêm do plano (trigger da migração 0020).
+ */
+export async function gravarRegistro(
+  tx: Tx,
+  g: {
+    id: string;
+    ocorrenciaId: string;
+    visitaId: string;
+    natureza: "VERIFICACAO" | "MEDICAO";
+    resultado: "OK" | "NOK" | null;
+    valorMedido: number | null;
+    requerCorretiva: boolean;
+    observacao: string | null;
+    horaAparelho: string;
+  },
+): Promise<{ id: string; rowVersion: number }> {
+  const r = await tx.execute(sql`INSERT INTO occurrence_record (id, occurrence_id, visit_id,
+      result, activity_nature, measured_value, requires_corrective, observation, source,
+      device_updated_at)
+    VALUES (${g.id}, ${g.ocorrenciaId}, ${g.visitaId}, ${g.resultado}, ${g.natureza},
+      ${g.valorMedido}, ${g.requerCorretiva}, ${g.observacao}, 'APP_TECNICO',
+      ${g.horaAparelho}::timestamptz)
+    ON CONFLICT (occurrence_id) DO UPDATE SET visit_id = EXCLUDED.visit_id,
+      result = EXCLUDED.result, measured_value = EXCLUDED.measured_value,
+      requires_corrective = EXCLUDED.requires_corrective, observation = EXCLUDED.observation,
+      source = EXCLUDED.source, device_updated_at = EXCLUDED.device_updated_at
+    RETURNING id, row_version AS "rowVersion"`);
+  return r[0] as { id: string; rowVersion: number };
+}
+
+/** Observação geral do equipamento na visita (RF-21.5), uma por equipamento. */
+export async function gravarObservacao(
+  tx: Tx,
+  g: {
+    id: string;
+    visitaId: string;
+    equipamentoId: string;
+    observacao: string;
+    horaAparelho: string;
+  },
+): Promise<{ id: string; rowVersion: number }> {
+  const r = await tx.execute(sql`INSERT INTO visit_equipment_note (id, visit_id, equipment_id,
+      observation, device_updated_at)
+    VALUES (${g.id}, ${g.visitaId}, ${g.equipamentoId}, ${g.observacao},
+      ${g.horaAparelho}::timestamptz)
+    ON CONFLICT (visit_id, equipment_id) DO UPDATE SET observation = EXCLUDED.observation,
+      device_updated_at = EXCLUDED.device_updated_at
+    RETURNING id, row_version AS "rowVersion"`);
+  return r[0] as { id: string; rowVersion: number };
+}
+
+/** TL-203 "Excluir foto": exclusão lógica (`photo` [L]). */
+export async function excluirFoto(tx: Tx, fotoId: string, tecnicoId: string): Promise<void> {
+  await tx.execute(sql`UPDATE photo SET deleted_at = now(), deleted_by_user_id = ${tecnicoId},
+      deletion_reason = 'Excluída pelo técnico no app.'
+    WHERE id = ${fotoId} AND deleted_at IS NULL`);
+}
+
+/** 02 §11.2 (AF-03): o que o ADM confere no painel; nada é descartado em silêncio. */
+export async function gravarRevisao(
+  tx: Tx,
+  g: {
+    visitaId: string;
+    userId: string;
+    aparelhoId: string;
+    chave: string;
+    operacao: string;
+    payload: unknown;
+    baseRowVersion: number | null;
+    motivo: MotivoDeRevisao;
+    aplicado: boolean;
+  },
+): Promise<void> {
+  await tx.execute(sql`INSERT INTO sync_review_item (visit_id, user_id, device_id,
+      idempotency_key, operation, payload, base_row_version, reason, applied)
+    VALUES (${g.visitaId}, ${g.userId}, ${g.aparelhoId}, ${g.chave}, ${g.operacao},
+      ${JSON.stringify(g.payload)}::jsonb, ${g.baseRowVersion}, ${g.motivo}, ${g.aplicado})`);
+}

@@ -113,7 +113,9 @@ type Caso =
   /** Acessível a todo perfil logado, sobre o próprio usuário: coberto pelo teste citado. */
   | { tipo: "PROPRIO_USUARIO"; arquivo: string; teste: string }
   /** Sem sessão: a autorização é outra (token, código público) e o teste citado a cobre. */
-  | { tipo: "SEM_SESSAO"; arquivo: string; teste: string };
+  | { tipo: "SEM_SESSAO"; arquivo: string; teste: string }
+  /** Só o técnico, nas próprias visitas (RN-164, RN-165): coberto pelo teste citado. */
+  | { tipo: "VISITA_DO_TECNICO"; arquivo: string; teste: string };
 
 /** Chave: caminho em `src/app` sem os grupos de rota `(x)`, mais o nome exportado. */
 const ACTIONS: Record<string, Caso> = {
@@ -331,6 +333,22 @@ const ROTAS: Record<string, Caso> = {
     arquivo: "tests/integration/notificacoes.test.ts",
     teste:
       "cada usuário vê só as próprias, da mais recente à mais antiga, com o total de não lidas",
+  },
+  // Sincronização do PWA (05 §6.4): só o técnico, nas visitas que são ou foram dele
+  "sync/v1/bootstrap": {
+    tipo: "VISITA_DO_TECNICO",
+    arquivo: "tests/integration/sync.test.ts",
+    teste: "B13: o técnico B não vê na agenda nem grava na visita que nunca foi dele (404)",
+  },
+  "sync/v1/pull": {
+    tipo: "VISITA_DO_TECNICO",
+    arquivo: "tests/integration/sync.test.ts",
+    teste: "B13: o técnico B não vê na agenda nem grava na visita que nunca foi dele (404)",
+  },
+  "sync/v1/push": {
+    tipo: "VISITA_DO_TECNICO",
+    arquivo: "tests/integration/sync.test.ts",
+    teste: "B13: ocorrência de outra visita não é gravada pela visita do técnico (404)",
   },
   // Better Auth (AF-04): login, senha e segundo fator, cobertos pelo S-04 e pelos testes de acesso
   "auth/[...all]": {

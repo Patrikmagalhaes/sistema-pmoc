@@ -3,6 +3,7 @@
  * sincronização (`/api/sync/v1`, 05 §6.4) e conflitos (02 §11.2). As regras usadas também no
  * aparelho (faltantes, fotos) ficam em `@/lib/execucao`.
  */
+export { janelaDeDatas, SINCRONIZACAO } from "./domain/janela";
 export {
   type AgendaDaVisita,
   type Decisao,
@@ -13,3 +14,23 @@ export {
   type OperacaoDeSync,
   resolverConflito,
 } from "./domain/resolveConflict";
+export type { VisitaDoAparelho } from "./repo";
+export {
+  OPERACOES_POR_LOTE,
+  type OperacaoRecebida,
+  operacaoSchema,
+  TEXTO_MAX,
+} from "./schemas";
+export {
+  type AgendaDoAparelho,
+  baixarAgenda,
+  type Cabecalhos,
+  type CodigoErroDaOperacao,
+  type CodigoErroExecucao,
+  ErroExecucao,
+  type ExecucaoDeps,
+  enviarOperacoes,
+  MENSAGEM_SYNC,
+  type ResultadoDaOperacao,
+  type ResultadoDoEnvio,
+} from "./service";

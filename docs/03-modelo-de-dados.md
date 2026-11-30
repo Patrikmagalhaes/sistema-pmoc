@@ -498,7 +498,7 @@ Blocos: `[P]`.
 |---|---|---|---|
 | `visit_id` | `uuid` FK `visit` | sim | Visita. |
 | `equipment_id` | `uuid` FK `equipment` | sim | Equipamento. `UNIQUE (visit_id, equipment_id)`. |
-| `observation` | `text` | sim | Observação geral opcional do técnico (RF-21.5); linha só existe se houver texto. |
+| `observation` | `text` | sim | Observação geral opcional do técnico (RF-21.5); linha só existe se houver texto. Depois de gravada, pode ser reescrita, mas não esvaziada (sem exclusão física; decisão do usuário de 30/11/2026). |
 | `device_updated_at` | `timestamptz` | não | Hora do aparelho na última edição feita pelo app (06 INT-20, AF-03). |
 
 #### `photo` – foto da visita

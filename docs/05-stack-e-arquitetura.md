@@ -616,6 +616,11 @@ Tabelas Dexie (mínimo):
 - Erro de rede ou 5xx: nova tentativa com espera crescente (até 5 min).
 - O servidor rejeita `X-App-Version` abaixo do mínimo suportado com 426; o app força atualização **depois** de enviar a fila, se o endpoint de push ainda aceitar a versão; senão, guarda a fila e atualiza (§7.4).
 
+**Implementação (Etapa 6, 30/11/2026):**
+- `bootstrap` e `pull` devolvem `cursor`, `ids` (todas as visitas da janela; o app remove as que saíram, depois de enviar tudo), `visitas` (as que mudaram desde o cursor, com local, equipamentos, atividades, registros, observações, fotos e comprovante) e `termo` (`TERMO_COMPROVANTE` vigente). A "versão" de uma visita é a maior hora de alteração dela e do que ela carrega; o cursor tem folga de 5 min para transações ainda abertas (reenvia, não perde).
+- Cada operação do `push` leva também `agendaVista` (técnico, data e horário da visita no aparelho ao gravar), usada na CF-01. Resposta por operação: `ok` (com `rowVersion` e, se marcada para o ADM, `revisao`), `conflito` (guardada em `sync_review_item`, 409), `erro` (definitivo, 422/404; a fila da visita para) ou `adiada` (não processada porque uma anterior da mesma visita deu erro). Reenvio da mesma chave devolve a resposta gravada com `duplicada = true`.
+- Quem grava: o técnico atual da visita ou um técnico anterior dela (histórico `TECNICO` de `visit_schedule_change`); visita que nunca foi dele é 404 (RN-162). Versões mínimas: `VERSAO_MINIMA_SYNC` (`src/lib/versao-app.ts`).
+
 ### 6.5 Resolução de conflitos
 
 **Prevenção por desenho (primeiro):**

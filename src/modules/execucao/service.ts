@@ -1,0 +1,420 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { problemaNoRascunho } from "@/lib/execucao";
+import { descreverDispositivo } from "@/lib/formato";
+import { hojeEmSaoPaulo } from "@/lib/hoje";
+import { jsonCanonico } from "@/lib/json-canonico";
+import type { RequestContext } from "@/server/context";
+import type { Database, Tx } from "@/server/db";
+import { restricaoViolada } from "@/server/db/errors";
+import { janelaDeDatas, SINCRONIZACAO } from "./domain/janela";
+import {
+  type Decisao,
+  type EntradaDoConflito,
+  type MotivoAplicado,
+  type MotivoNaoAplicado,
+  resolverConflito,
+} from "./domain/resolveConflict";
+import * as repo from "./repo";
+import { type OperacaoRecebida, operacaoSchema, pushSchema } from "./schemas";
+
+/**
+ * Sincronização do PWA do técnico (05 §6.4; RF-22; AF-03). Só o perfil `TECNICO` usa estas
+ * funções. Quem pode gravar em cada visita: o técnico atual ou um técnico anterior dela (histórico
+ * de agenda, RN-070); o que é aplicado decide `resolverConflito` (02 §11.2, inclui RN-164). Visita
+ * que nunca foi do técnico: 404 (RN-162).
+ */
+
+export interface ExecucaoDeps {
+  db: Database;
+}
+
+export interface Cabecalhos {
+  aparelhoId: string;
+  versao: string;
+  userAgent: string | null;
+}
+
+export type CodigoErroExecucao = "SEM_PERMISSAO" | "APARELHO_DE_OUTRO_USUARIO" | "DADOS_INVALIDOS";
+
+export class ErroExecucao extends Error {
+  constructor(
+    readonly codigo: CodigoErroExecucao,
+    readonly status: number,
+    mensagem: string,
+  ) {
+    super(mensagem);
+  }
+}
+
+/** Códigos de erro de uma operação: definitivos, param a fila da visita no aparelho (05 §6.4). */
+export type CodigoErroDaOperacao =
+  | "DADOS_INVALIDOS"
+  | "NAO_ENCONTRADA"
+  | "CHAVE_REUTILIZADA"
+  | "VISITA_NAO_INICIADA"
+  | "OBSERVACAO_VAZIA";
+
+/** Textos mostrados no app (E-11.2, E-11.14, CF-08; os demais são da UI). */
+export const MENSAGEM_SYNC: Record<CodigoErroDaOperacao | MotivoNaoAplicado, string> = {
+  DADOS_INVALIDOS: "Dados inválidos. Confira e tente de novo.",
+  NAO_ENCONTRADA: "Esta visita não está mais com você.",
+  CHAVE_REUTILIZADA: "Envio repetido com conteúdo diferente. Fale com o escritório.",
+  VISITA_NAO_INICIADA: "Inicie a visita antes de registrar.",
+  OBSERVACAO_VAZIA: "A observação já enviada não pode ficar vazia.",
+  VISITA_JA_REGISTRADA: "Esta visita já foi registrada pelo escritório.",
+  VISITA_CANCELADA: "Esta visita foi cancelada pelo escritório.",
+  VISITA_REATRIBUIDA: "Esta visita não está mais com você.",
+  OCORRENCIA_JA_RESOLVIDA: "Esta atividade já foi resolvida pelo escritório.",
+};
+
+const MENSAGEM_APARELHO =
+  "Este aparelho está ligado a outro usuário. Limpe os dados do app neste aparelho e entre de novo.";
+
+function exigirTecnico(ctx: RequestContext): string {
+  if (ctx.role !== "TECNICO" || ctx.userId === null) {
+    throw new ErroExecucao("SEM_PERMISSAO", 403, "Só o técnico usa a sincronização.");
+  }
+  return ctx.userId;
+}
+
+/** 03 §2.11 `device`: registra ou atualiza o aparelho; o mesmo `id` com outro usuário é 409. */
+async function registrarAparelhoNaTransacao(
+  tx: Tx,
+  tecnicoId: string,
+  cab: Cabecalhos,
+): Promise<void> {
+  const ok = await repo.registrarAparelho(tx, {
+    id: cab.aparelhoId,
+    userId: tecnicoId,
+    versao: cab.versao,
+    descricao: cab.userAgent ? descreverDispositivo(cab.userAgent) : null,
+  });
+  if (!ok) throw new ErroExecucao("APARELHO_DE_OUTRO_USUARIO", 409, MENSAGEM_APARELHO);
+}
+
+// ---------------------------------------------------------------- bootstrap e pull
+
+export interface AgendaDoAparelho {
+  /** Passar no próximo `pull`. */
+  cursor: string;
+  /** Todas as visitas da janela: o aparelho remove as que não estão aqui (depois de enviar tudo). */
+  ids: string[];
+  /** Só as que mudaram desde o cursor (todas, sem cursor). */
+  visitas: repo.VisitaDoAparelho[];
+  /** Termo do comprovante vigente (TL-206). */
+  termo: { versao: number; texto: string } | null;
+}
+
+/**
+ * `GET bootstrap` (sem cursor) e `GET pull?cursor=` (05 §6.4): janela de trabalho do técnico
+ * (05 §6.7) e o que mudou desde o cursor.
+ */
+export async function baixarAgenda(
+  ctx: RequestContext,
+  cab: Cabecalhos,
+  e: { cursor: string | null; maisDias: number },
+  deps: ExecucaoDeps,
+  agora: Date = new Date(),
+): Promise<AgendaDoAparelho> {
+  const tecnicoId = exigirTecnico(ctx);
+  return deps.db.withTransaction(ctx, async (tx) => {
+    await registrarAparelhoNaTransacao(tx, tecnicoId, cab);
+    const { de, ate } = janelaDeDatas(hojeEmSaoPaulo(agora), e.maisDias);
+    const cursor = await repo.cursorAgora(tx, SINCRONIZACAO.folgaDoCursorSegundos);
+    const janela = await repo.janelaDoTecnico(tx, tecnicoId, de, ate);
+    const desde = e.cursor ? new Date(e.cursor).getTime() : Number.NEGATIVE_INFINITY;
+    const mudaram = janela.filter((v) => new Date(v.versao).getTime() > desde).map((v) => v.id);
+    const visitas = await repo.visitasParaOAparelho(tx, mudaram);
+    const termo = await repo.textoVigente(tx, "TERMO_COMPROVANTE");
+    await repo.marcarSincronizado(tx, cab.aparelhoId);
+    return { cursor, ids: janela.map((v) => v.id), visitas, termo };
+  });
+}
+
+// ---------------------------------------------------------------- push
+
+export type ResultadoDaOperacao =
+  | {
+      chave: string;
+      status: "ok";
+      /** `row_version` do que foi gravado (visita, registro ou observação). */
+      rowVersion: number | null;
+      /** Marcado para o ADM conferir (CF-01, CF-06). */
+      revisao: MotivoAplicado | null;
+      duplicada: boolean;
+    }
+  | {
+      chave: string;
+      status: "conflito";
+      motivo: MotivoNaoAplicado;
+      mensagem: string;
+      duplicada: boolean;
+    }
+  | { chave: string | null; status: "erro"; codigo: CodigoErroDaOperacao; mensagem: string }
+  /** Não processada porque uma operação anterior da mesma visita deu erro neste lote. */
+  | { chave: string; status: "adiada" };
+
+export interface ResultadoDoEnvio {
+  resultados: ResultadoDaOperacao[];
+}
+
+class ErroNaOperacao extends Error {
+  constructor(readonly codigo: CodigoErroDaOperacao) {
+    super(codigo);
+  }
+}
+
+const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+/**
+ * `POST push` (05 §6.4): aplica as operações em ordem, cada uma em sua transação. Erro definitivo
+ * para as operações seguintes da mesma visita ("adiada"); as outras visitas continuam.
+ */
+export async function enviarOperacoes(
+  ctx: RequestContext,
+  cab: Cabecalhos,
+  corpo: unknown,
+  deps: ExecucaoDeps,
+): Promise<ResultadoDoEnvio> {
+  const tecnicoId = exigirTecnico(ctx);
+  const lote = pushSchema.safeParse(corpo);
+  if (!lote.success) throw new ErroExecucao("DADOS_INVALIDOS", 422, MENSAGEM_SYNC.DADOS_INVALIDOS);
+  await deps.db.withTransaction(ctx, (tx) => registrarAparelhoNaTransacao(tx, tecnicoId, cab));
+
+  const resultados: ResultadoDaOperacao[] = [];
+  const visitasComErro = new Set<string>();
+  for (const bruto of lote.data.operacoes) {
+    const op = operacaoSchema.safeParse(bruto);
+    if (!op.success) {
+      const chave = (bruto as { chave?: unknown })?.chave;
+      resultados.push({
+        chave: typeof chave === "string" ? chave : null,
+        status: "erro",
+        codigo: "DADOS_INVALIDOS",
+        mensagem: MENSAGEM_SYNC.DADOS_INVALIDOS,
+      });
+      const visita = (bruto as { visitaId?: unknown })?.visitaId;
+      if (typeof visita === "string") visitasComErro.add(visita);
+      continue;
+    }
+    if (visitasComErro.has(op.data.visitaId)) {
+      resultados.push({ chave: op.data.chave, status: "adiada" });
+      continue;
+    }
+    const r = await aplicarOperacao(ctx, tecnicoId, cab.aparelhoId, op.data, deps);
+    if (r.status === "erro") visitasComErro.add(op.data.visitaId);
+    resultados.push(r);
+  }
+
+  const resolvidas = resultados.filter((r) => r.status === "ok" || r.status === "conflito").length;
+  const pendentes = Math.max(0, lote.data.pendentes - resolvidas);
+  await deps.db.withTransaction(ctx, (tx) =>
+    repo.atualizarFilaDoAparelho(tx, cab.aparelhoId, {
+      pendentes,
+      maisAntigaEm: pendentes === 0 ? null : lote.data.maisAntigaEm,
+      sincronizou: !resultados.some((r) => r.status === "erro" || r.status === "adiada"),
+    }),
+  );
+  return { resultados };
+}
+
+async function aplicarOperacao(
+  ctx: RequestContext,
+  tecnicoId: string,
+  aparelhoId: string,
+  op: OperacaoRecebida,
+  deps: ExecucaoDeps,
+): Promise<ResultadoDaOperacao> {
+  const hash = sha256(jsonCanonico(op));
+  try {
+    return await deps.db.withTransaction(ctx, async (tx) => {
+      const k = await repo.reservarChave(tx, {
+        chave: op.chave,
+        userId: tecnicoId,
+        operacao: op.operacao,
+        sha256: hash,
+        diasDeValidade: SINCRONIZACAO.validadeDaChaveDias,
+      });
+      if (k.tipo === "EXISTENTE") {
+        // 03 §2.11: mesma chave com corpo diferente (ou de outro usuário) = 422.
+        if (k.userId !== tecnicoId || k.sha256 !== hash || k.operacao !== op.operacao) {
+          throw new ErroNaOperacao("CHAVE_REUTILIZADA");
+        }
+        return { ...(k.resposta as ResultadoDaOperacao), duplicada: true } as ResultadoDaOperacao;
+      }
+
+      const visita = await repo.visitaParaSync(tx, op.visitaId, tecnicoId);
+      if (!visita?.foiDoTecnico) throw new ErroNaOperacao("NAO_ENCONTRADA"); // RN-162
+
+      const situacao = await situacaoDaOperacao(tx, op);
+      const decisao = resolverConflito({
+        operacao: op.operacao,
+        usuarioId: tecnicoId,
+        agendaVista: op.agendaVista,
+        visita,
+        ...situacao.entrada,
+      });
+      const resultado = await executarDecisao(tx, tecnicoId, aparelhoId, op, decisao, situacao);
+      await repo.responderChave(tx, op.chave, resultado.status === "ok" ? 200 : 409, resultado);
+      return resultado;
+    });
+  } catch (e) {
+    if (e instanceof ErroNaOperacao) {
+      return {
+        chave: op.chave,
+        status: "erro",
+        codigo: e.codigo,
+        mensagem: MENSAGEM_SYNC[e.codigo],
+      };
+    }
+    if (restricaoViolada(e)) {
+      return {
+        chave: op.chave,
+        status: "erro",
+        codigo: "DADOS_INVALIDOS",
+        mensagem: MENSAGEM_SYNC.DADOS_INVALIDOS,
+      };
+    }
+    throw e;
+  }
+}
+
+interface Situacao {
+  entrada: Pick<EntradaDoConflito, "equipamentoAtivo" | "ocorrencia" | "observacaoExiste">;
+  ocorrencia?: repo.OcorrenciaParaSync;
+  fotoExiste?: boolean;
+}
+
+/** Estado no servidor de que a regra de conflito precisa; o que nunca foi da visita é 404. */
+async function situacaoDaOperacao(tx: Tx, op: OperacaoRecebida): Promise<Situacao> {
+  switch (op.operacao) {
+    case "visit.start":
+      return { entrada: { equipamentoAtivo: true, observacaoExiste: false } };
+    case "occurrence_record.upsert": {
+      const o = await repo.ocorrenciaParaSync(tx, op.visitaId, op.dados.ocorrenciaId);
+      if (!o) throw new ErroNaOperacao("NAO_ENCONTRADA");
+      return {
+        entrada: {
+          equipamentoAtivo: o.equipamentoAtivo,
+          observacaoExiste: false,
+          ocorrencia: { naVisita: o.naVisita, estado: o.estado, registro: o.registro },
+        },
+        ocorrencia: o,
+      };
+    }
+    case "visit_equipment_note.upsert": {
+      const e = await repo.equipamentoParaSync(tx, op.visitaId, op.dados.equipamentoId);
+      if (!e) throw new ErroNaOperacao("NAO_ENCONTRADA");
+      return { entrada: { equipamentoAtivo: e.ativo, observacaoExiste: e.observacaoId !== null } };
+    }
+    case "photo.delete": {
+      const f = await repo.fotoParaSync(tx, op.visitaId, op.dados.fotoId);
+      return {
+        entrada: { equipamentoAtivo: f?.equipamentoAtivo ?? true, observacaoExiste: false },
+        fotoExiste: f !== null,
+      };
+    }
+  }
+}
+
+async function executarDecisao(
+  tx: Tx,
+  tecnicoId: string,
+  aparelhoId: string,
+  op: OperacaoRecebida,
+  decisao: Decisao,
+  situacao: Situacao,
+): Promise<ResultadoDaOperacao> {
+  const revisar = (motivo: Parameters<typeof repo.gravarRevisao>[1]["motivo"], aplicado: boolean) =>
+    repo.gravarRevisao(tx, {
+      visitaId: op.visitaId,
+      userId: tecnicoId,
+      aparelhoId,
+      chave: op.chave,
+      operacao: op.operacao,
+      payload: op,
+      baseRowVersion: op.baseRowVersion,
+      motivo,
+      aplicado,
+    });
+
+  switch (decisao.tipo) {
+    case "ERRO":
+      throw new ErroNaOperacao(decisao.codigo);
+    case "NAO_APLICAR":
+      await revisar(decisao.motivo, false);
+      return {
+        chave: op.chave,
+        status: "conflito",
+        motivo: decisao.motivo,
+        mensagem: MENSAGEM_SYNC[decisao.motivo],
+        duplicada: false,
+      };
+    case "JA_FEITO":
+      return { chave: op.chave, status: "ok", rowVersion: null, revisao: null, duplicada: false };
+    case "APLICAR": {
+      const rowVersion = await aplicar(tx, tecnicoId, op, situacao);
+      if (decisao.revisao) await revisar(decisao.revisao, true);
+      return {
+        chave: op.chave,
+        status: "ok",
+        rowVersion,
+        revisao: decisao.revisao,
+        duplicada: false,
+      };
+    }
+  }
+}
+
+async function aplicar(
+  tx: Tx,
+  tecnicoId: string,
+  op: OperacaoRecebida,
+  situacao: Situacao,
+): Promise<number | null> {
+  switch (op.operacao) {
+    case "visit.start":
+      return repo.iniciarVisita(tx, op.visitaId, tecnicoId, op.horaAparelho);
+    case "occurrence_record.upsert": {
+      const natureza = situacao.ocorrencia?.natureza ?? "VERIFICACAO";
+      const d = op.dados;
+      const observacao = d.observacao?.trim() ? d.observacao.trim() : null;
+      const registro = {
+        resultado: d.resultado,
+        valorMedido: d.valorMedido,
+        requerCorretiva: d.requerCorretiva,
+        observacao,
+      };
+      if (problemaNoRascunho(natureza, registro)) throw new ErroNaOperacao("DADOS_INVALIDOS");
+      const r = await repo.gravarRegistro(tx, {
+        id: d.id,
+        ocorrenciaId: d.ocorrenciaId,
+        visitaId: op.visitaId,
+        natureza,
+        ...registro,
+        horaAparelho: op.horaAparelho,
+      });
+      return r.rowVersion;
+    }
+    case "visit_equipment_note.upsert": {
+      const texto = op.dados.observacao.trim();
+      if (texto === "") {
+        // 03 §2.8: a linha só existe com texto e não há exclusão física; antes de enviar, nada a gravar.
+        if (situacao.entrada.observacaoExiste) throw new ErroNaOperacao("OBSERVACAO_VAZIA");
+        return null;
+      }
+      const r = await repo.gravarObservacao(tx, {
+        id: op.dados.id,
+        visitaId: op.visitaId,
+        equipamentoId: op.dados.equipamentoId,
+        observacao: texto,
+        horaAparelho: op.horaAparelho,
+      });
+      return r.rowVersion;
+    }
+    case "photo.delete":
+      if (situacao.fotoExiste) await repo.excluirFoto(tx, op.dados.fotoId, tecnicoId);
+      return null;
+  }
+}
