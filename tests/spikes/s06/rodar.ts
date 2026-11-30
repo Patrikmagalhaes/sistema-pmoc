@@ -23,6 +23,7 @@ const raiz = join(process.cwd(), "tmp", "s06");
 function acharCloudflared(): string {
   const candidatos = [
     process.env.CLOUDFLARED,
+    join(process.env.LOCALAPPDATA ?? "", "cloudflared", "cloudflared.exe"), // versão portátil, sem admin
     join(process.env.LOCALAPPDATA ?? "", "Microsoft", "WinGet", "Links", "cloudflared.exe"),
     "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe",
     "C:\\Program Files\\cloudflared\\cloudflared.exe",
