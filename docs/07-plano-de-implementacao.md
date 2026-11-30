@@ -116,7 +116,7 @@
 | Entrega | Fonte |
 |---|---|
 | PWA (Serwist), banco local (Dexie) com `device_id`, agenda e execução (TL-200 a TL-204) | RF-20, RF-21, RF-23; 05 §6 |
-| Sincronização `/api/sync/v1` com idempotência, `X-Device-Id`, `device`, `sync_review_item` e regras CF-01 a CF-07 | RF-22; 02 §11.2; 05 §6.4; AF-03 |
+| Sincronização `/api/sync/v1` com idempotência, `X-Device-Id`, `device`, `sync_review_item` e regras CF-01 a CF-09 | RF-22; 02 §11.2; 05 §6.4; AF-03 |
 | Fotos: conversão para JPEG, 1600 px, qualidade 0,7, upload direto, limites | RN-185; RNF-11; AF-17 |
 | Envios pendentes, "Sincronizar agora" e "Baixar mais 7 dias" (TL-207) | 04 §4.5; AF-09 |
 | Comprovante de visita offline (TL-206, `visit_receipt`, PDF no servidor) | RN-189; AF-10 |

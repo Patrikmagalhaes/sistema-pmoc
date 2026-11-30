@@ -664,7 +664,7 @@ Blocos: `[P]`. Um registro por aparelho em que o técnico usa o PWA. O `id` é g
 Fora do trigger de auditoria (§5.3): é atualizada a cada sincronização. Sem PIN, bloqueio nem apagamento remoto no MVP (D7.1).
 
 #### `sync_review_item` – registro da sincronização para o ADM revisar (AF-03)
-Blocos: `[P]`. Guarda o que chegou do aparelho e **não foi aplicado** (CF-03, CF-05) ou **foi aplicado, mas precisa de conferência** (CF-01, CF-06). Nada é descartado em silêncio.
+Blocos: `[P]`. Guarda o que chegou do aparelho e **não foi aplicado** (CF-03, CF-05, CF-08, CF-09) ou **foi aplicado, mas precisa de conferência** (CF-01, CF-06). Nada é descartado em silêncio.
 
 | Coluna | Tipo | Obrig. | Descrição |
 |---|---|---|---|
@@ -676,7 +676,7 @@ Blocos: `[P]`. Guarda o que chegou do aparelho e **não foi aplicado** (CF-03, C
 | `payload` | `jsonb` | sim | Corpo recebido, sem alteração. |
 | `base_row_version` | `integer` | não | `row_version` em que o aparelho se baseou (06 INT-20; 05 §6.4). |
 | `reason` | `text` enum `sync_review_reason` | sim | Motivo (§4). |
-| `applied` | `boolean` | sim | `false` = não aplicado (CF-03, CF-05); `true` = aplicado e marcado para conferência (CF-01, CF-06). |
+| `applied` | `boolean` | sim | `false` = não aplicado (CF-03, CF-05, CF-08, CF-09); `true` = aplicado e marcado para conferência (CF-01, CF-06). |
 | `status` | `text` enum `sync_review_status` | sim | `DEFAULT 'ABERTO'`. |
 | `resolved_at` | `timestamptz` | cond. | Obrigatório se `RESOLVIDO`. |
 | `resolved_by_user_id` | `uuid` FK `app_user` | cond. | ADM que resolveu. Obrigatório se `RESOLVIDO`. |
@@ -843,7 +843,7 @@ Implementação: `text` + `CHECK` (DM-02). Ordem dos valores = ordem de exibiç�
 | `file_kind` | `LOGO_EMPRESA`, `FOTO`, `PMOC_PDF`, `PMOC_PDF_ASSINADO_CLIENTE`, `RELATORIO_PDF`, `RELATORIO_PDF_ASSINADO_CLIENTE`, `FICHA_ATUALIZADA_PDF`, `COMPROVANTE_PDF`, `COMPROVANTE_ASSINATURA_IMG`, `PMOC_PDF_UPLOAD_MANUAL` [A VALIDAR] | `stored_file.kind` | (inferido); comprovante: AF-10 |
 | `audit_action` | `INSERT`, `UPDATE`, `SOFT_DELETE`, `RESTORE`, `DELETE` | `audit_log.action` | RF-31 |
 | `audit_source` | `WEB_ADM`, `PORTAL_CLIENTE`, `PWA_TECNICO`, `SISTEMA` | `audit_log.source` | (inferido) |
-| `sync_review_reason` | `AGENDA_ALTERADA_PELO_ADM` (CF-01, aplicado), `VISITA_JA_REGISTRADA` (CF-03, não aplicado), `VISITA_REATRIBUIDA` (CF-05, não aplicado), `EQUIPAMENTO_INATIVADO` (CF-06, aplicado), `OCORRENCIA_FORA_DO_PLANO` (CF-06, aplicado) | `sync_review_item.reason` | 02 §11.2; AF-03 |
+| `sync_review_reason` | `AGENDA_ALTERADA_PELO_ADM` (CF-01, aplicado), `VISITA_JA_REGISTRADA` (CF-03, não aplicado), `VISITA_REATRIBUIDA` (CF-05, não aplicado), `EQUIPAMENTO_INATIVADO` (CF-06, aplicado), `OCORRENCIA_FORA_DO_PLANO` (CF-06, aplicado), `VISITA_CANCELADA` (CF-08, não aplicado), `OCORRENCIA_JA_RESOLVIDA` (CF-09, não aplicado) | `sync_review_item.reason` | 02 §11.2; AF-03 |
 | `sync_review_status` | `ABERTO`, `RESOLVIDO` | `sync_review_item.status` | AF-03 |
 | `standard_text_code` | `ACEITE_ASSINATURA` (P5), `RECOMENDACOES_PMOC` (P2), `TERMO_COMPROVANTE` (TL-206) | `standard_text.code` | AF-16 |
 | `data_subject_request_type` | `CONFIRMACAO_ACESSO` (LG-20), `CORRECAO` (LG-21), `ANONIMIZACAO_ELIMINACAO` (LG-22), `INFORMACAO_COMPARTILHAMENTO` (LG-23), `PORTABILIDADE` (LG-24) | `data_subject_request.request_type` | 06 §2.5; AF-16 |

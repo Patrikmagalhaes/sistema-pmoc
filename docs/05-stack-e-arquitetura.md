@@ -627,7 +627,16 @@ Tabelas Dexie (mínimo):
 
 As regras **CF-01 a CF-07** (ADM remarcou offline, mesmo registro lançado pelo ADM e pelo técnico, visita já finalizada, dois aparelhos, reatribuição, equipamento inativado, técnico inativado) foram movidas para `02-regras-de-negocio.md` §11.2, com os mesmos IDs e o mesmo conteúdo (decisão D2, 21/10/2026). Este documento mantém só a implementação técnica.
 
-Implementação: a lógica CF-01 a CF-07 (regras em `02` §11.2) fica em uma função pura no servidor (`execucao/domain/resolveConflict.ts`) com teste unitário por linha da tabela.
+CF-08 (visita cancelada) e CF-09 (pendência já resolvida pelo ADM) foram acrescentadas em 30/11/2026, também em `02` §11.2.
+
+Implementação: a lógica CF-01 a CF-09 (regras em `02` §11.2) fica em uma função pura no servidor (`execucao/domain/resolveConflict.ts`) com teste unitário por linha da tabela.
+
+Como a função aplica as regras (Etapa 6, 30/11/2026):
+- **CF-01** é detectada comparando a agenda que o aparelho tinha ao gravar a operação (técnico, data e horário, enviados em cada operação da fila) com a agenda atual da visita. A troca de técnico é CF-01 e CF-05 juntas.
+- **CF-05:** "registros" são o registro da ocorrência e a observação do equipamento, aceitos só se ainda não existem no servidor. Foto nova só acrescenta e é aceita. Iniciar, excluir foto e enviar o comprovante de uma visita que passou para outro técnico não são aplicados.
+- **CF-02 e CF-04:** registro existente ainda não finalizado é sobrescrito pelo que chega; o valor anterior fica no `audit_log` (trigger).
+- Gravar em visita do próprio técnico ainda não iniciada é erro definitivo (422, RN-164): o app envia o início antes, em ordem (`seq`).
+- Uma operação gera no máximo um `sync_review_item` (`idempotency_key` UNIQUE), na prioridade: fora do plano, equipamento inativado, agenda alterada.
 
 ### 6.6 Segurança dos dados no aparelho
 

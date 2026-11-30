@@ -384,8 +384,10 @@ Movidas de `05-stack-e-arquitetura.md` §6.5 **sem mudar o conteúdo**. O ID `CF
 | CF-05 | Visita reatribuída a outro técnico antes de o primeiro enviar | Registros do primeiro: aceitos só para ocorrências ainda sem registro e visita não `REGISTRADA`; senão, CF-03. O primeiro deixa de ver a visita após enviar (RN-165). | CA-03.2 [A VALIDAR] |
 | CF-06 | Equipamento inativado ou ocorrência removida do plano enquanto offline | Registro é aceito e marcado para revisão do ADM; nunca descartado em silêncio. | Inferido [A VALIDAR] |
 | CF-07 | Técnico inativado com dados no aparelho | Login negado; dados não enviados não sobem; o ADM conclui pelo painel (E-11.18). | RN-141 |
+| CF-08 | ADM cancelou a visita enquanto o técnico, offline, a iniciou ou registrou | Servidor responde 409; nada é aplicado; cada operação fica guardada como "não aplicada" (`VISITA_CANCELADA`) e aparece no painel do ADM; o app mostra "Esta visita foi cancelada pelo escritório." | Decisão do usuário de 30/11/2026 |
+| CF-09 | ADM resolveu pelo painel (RN-091) a ocorrência `PENDENTE` que o técnico registrou offline na visita | Vale a resolução do ADM (RN-149): o registro do técnico não é aplicado e fica guardado como "não aplicado" (`OCORRENCIA_JA_RESOLVIDA`) para o ADM conferir. | Decisão do usuário de 30/11/2026 |
 
-Onde fica o que o ADM precisa conferir (AF-03): CF-01 e CF-06 aplicam o registro e criam um `sync_review_item` com `applied = true`; CF-03 e CF-05 (quando não aceito) guardam a operação em `sync_review_item` com `applied = false`. Os itens `ABERTO` aparecem no painel do ADM (TL-100). CF-04 não cria item: o valor anterior fica no `audit_log`.
+Onde fica o que o ADM precisa conferir (AF-03): CF-01 e CF-06 aplicam o registro e criam um `sync_review_item` com `applied = true`; CF-03, CF-05 (quando não aceito), CF-08 e CF-09 guardam a operação em `sync_review_item` com `applied = false`. Os itens `ABERTO` aparecem no painel do ADM (TL-100). CF-04 não cria item: o valor anterior fica no `audit_log`.
 
 ### 11.3 Regras decididas em 21/10/2026
 
