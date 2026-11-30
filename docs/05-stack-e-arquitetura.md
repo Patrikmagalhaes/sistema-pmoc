@@ -1056,7 +1056,7 @@ Observação: a Lei 14.063/2020 define assinatura simples, avançada e qualifica
 | Esquema e papéis | O esquema `pgboss` é criado pelo dono com `getConstructionPlans("pgboss")` e as filas com `createQueue` (sem `partition: true` é só uma linha em `pgboss.queue`; com ela, vira tabela própria, isto é, DDL), ambos em migração (MG-01), para a lista de filas e suas opções ficar versionada. O processador roda como `app_rw` com `USAGE` no esquema, DML nas tabelas, `USAGE, SELECT` nas sequências e `EXECUTE` nas funções. O pg-boss usa o driver `pg` próprio (dependência dele), separado do postgres.js da aplicação. |
 | Pendente (Supabase) | Conectar pela **conexão direta** (ou pooler em modo sessão), não pelo pooler em modo transação; conferir o limite de conexões com o cron a cada minuto. |
 
-**Resultado do S-06 – parte automática (teste `tests/spikes/s06.test.ts`, Chromium do Playwright, Serwist 9.5.13 e Dexie 4.4.6, 29/11/2026): APROVADO.** Parte no aparelho (iPhone e Android, roteiro `docs/runbooks/spike-s06.md`): **pendente**. O critério do S-06 só fecha no iPhone.
+**Resultado do S-06 – parte automática (teste `tests/spikes/s06.test.ts`, Chromium do Playwright, Serwist 9.5.13 e Dexie 4.4.6, 29/11/2026): APROVADO.** Parte no aparelho (iPhone e Android, roteiro `docs/runbooks/spike-s06.md`): **pendente**. O critério do S-06 só fecha no iPhone. **Decisão do usuário de 30/11/2026:** a Etapa 6 começa sem esperar a parte no aparelho (risco aceito); se ela reprovar, a escolha entre PWA e Capacitor (§6.11) volta para o usuário, e a sincronização (§6.4) é reaproveitada.
 
 | Item | Resultado |
 |---|---|

@@ -54,6 +54,13 @@ export function gerarCnpj(): string {
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
+export interface AtividadeDaFixture {
+  periodicidade: Periodicidade;
+  natureza?: "VERIFICACAO" | "MEDICAO";
+  unidade?: string;
+  exigeFoto?: boolean;
+}
+
 export interface AmbienteDeEmissao {
   db: Database;
   /** Dono do esquema: lê e ajusta o banco por fora das regras da aplicação. */
@@ -64,10 +71,10 @@ export interface AmbienteDeEmissao {
   comoSistema<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T>;
   /** Usuário direto pelo dono (a criação de usuário tem o próprio teste, Etapa 2). */
   usuario(papel: "CLIENTE" | "TECNICO", clienteId?: string): Promise<string>;
-  /** Tipo com um grupo e as atividades pedidas. */
+  /** Tipo com um grupo e as atividades pedidas (periodicidade só = verificação sem foto). */
   novoTipo(
     sigla: string,
-    periodicidades: Periodicidade[],
+    periodicidades: (Periodicidade | AtividadeDaFixture)[],
   ): Promise<{ id: string; grupoId: string }>;
   /** Cliente, local com os equipamentos pedidos, contrato de 12 meses e PMOC em `RASCUNHO`. */
   cenario(
@@ -203,15 +210,17 @@ export async function prepararEmissao(nomeDb: string, agora: Date): Promise<Ambi
         { nome: `Tipo ${sigla}`, sigla, grupos: ["G"] },
         deps,
       );
-      for (const [i, periodicidade] of periodicidades.entries()) {
+      for (const [i, item] of periodicidades.entries()) {
+        const a: AtividadeDaFixture = typeof item === "string" ? { periodicidade: item } : item;
         await incluirAtividade(
           admCtx(),
           {
             tipoId: id,
-            titulo: `Atividade ${periodicidade} ${i + 1}`,
-            periodicidade,
-            natureza: "VERIFICACAO",
-            exigeFoto: false,
+            titulo: `Atividade ${a.periodicidade} ${i + 1}`,
+            periodicidade: a.periodicidade,
+            natureza: a.natureza ?? "VERIFICACAO",
+            unidade: a.unidade ?? null,
+            exigeFoto: a.exigeFoto ?? false,
             ordem: i + 1,
           },
           deps,
