@@ -6,3 +6,6 @@ allowBuilds:
   esbuild: true
   protobufjs: false
   ssh2: false
+# SEG-84: o zod 4.6.5 que vem dentro do @serwist (só no build) tem vulnerabilidade alta (GHSA-mrhx-c7xc-m3w5).
+overrides:
+  'zod@<4.6.6': 4.6.7
