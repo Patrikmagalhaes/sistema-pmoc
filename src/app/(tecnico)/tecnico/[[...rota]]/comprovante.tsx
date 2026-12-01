@@ -225,8 +225,10 @@ function FormularioDoComprovante({
               <h3 className="font-mono text-h4 text-text tabular-nums">{q.tag}</h3>
               <p className="text-small text-text-muted">{[q.tipo, q.ambiente].join(" · ")}</p>
               <ul className="mt-3 flex flex-col gap-2">
-                {q.atividades.map((a) => (
-                  <li key={a.titulo} className="flex flex-wrap items-center justify-between gap-2">
+                {q.atividades.map((a, i) => (
+                  // O conteúdo não tem id e o título pode repetir (pendência de outro mês, RN-064).
+                  // biome-ignore lint/suspicious/noArrayIndexKey: lista congelada ao abrir a tela.
+                  <li key={i} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words text-text">{a.titulo}</span>
                     <span className="flex flex-wrap gap-2">
                       {a.requerCorretiva && <Tag>Requer corretiva</Tag>}

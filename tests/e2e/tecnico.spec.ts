@@ -168,6 +168,8 @@ test("FL-11: TL-202 e TL-203 – registrar OK/NOK, valor, observação e foto se
   await expect(page.getByText(SEM_CONEXAO)).toBeVisible();
   await page.getByRole("link").filter({ hasText: "Sala 101" }).click();
   await expect(page).toHaveURL(/\/equipamentos\/[0-9a-f-]+$/);
+  // A URL muda antes de a tela nova ser desenhada: espera o TL-203 (no TL-202 o texto aparece 2x).
+  await expect(atividade(page, "Limpar filtros de ar")).toBeVisible();
   await expect(page.getByText("0 de 3 atividades")).toBeVisible();
 
   const limpar = atividade(page, "Limpar filtros de ar");
