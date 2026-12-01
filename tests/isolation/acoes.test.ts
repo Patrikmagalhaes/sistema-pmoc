@@ -360,6 +360,11 @@ const ROTAS: Record<string, Caso> = {
     arquivo: "tests/integration/sync.test.ts",
     teste: "B13: ocorrência de outra visita não é gravada pela visita do técnico (404)",
   },
+  "sync/v1/finalizadas": {
+    tipo: "VISITA_DO_TECNICO",
+    arquivo: "tests/integration/sync.test.ts",
+    teste: "TL-200 Finalizadas: só as visitas que o próprio técnico finalizou (B13)",
+  },
   "sync/v1/finalize": {
     tipo: "VISITA_DO_TECNICO",
     arquivo: "tests/integration/sync.test.ts",

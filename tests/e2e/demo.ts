@@ -1,7 +1,9 @@
 /**
  * Ambiente de demonstração local: Postgres 16 embutido (dados persistem em tmp/demo-pg) + migrações +
  * seed de desenvolvimento + dados de demonstração (`demo-dados.ts`: empresa, RT, certificado A1 de teste, equipamentos, contrato e PMOC em rascunho) + os 3 usuários fictícios de `dados.ts` + `next dev` em http://localhost:3000.
- * Uso: `npx tsx --conditions=react-server tests/e2e/demo.ts`. Só para ver o sistema; não é produção.
+ * App do técnico: PMOC emitido e a visita de hoje para a técnica do app (`popularVisitasDoTecnico`).
+ * Uso: `node --import tsx --import ./tests/e2e/sem-server-only.mjs tests/e2e/demo.ts`. Só para ver o
+ * sistema; não é produção.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -17,7 +19,7 @@ import { systemContext } from "../../src/server/context";
 import { createDatabase } from "../../src/server/db";
 import { memoryEmailSender } from "../../src/server/email";
 import { E2E } from "./dados";
-import { popularDemo } from "./demo-dados";
+import { popularDemo, popularVisitasDoTecnico } from "./demo-dados";
 
 const PORTA_PG = 54329;
 const PORTA_WEB = 3000;
@@ -85,6 +87,17 @@ if (primeiraVez) {
         VALUES (${u.nome}, ${u.email}, ${a.id}, ${u.perfil}, ${u.perfil === "CLIENTE" ? demo.clienteId : null})`),
     );
   }
+  // App do técnico (Etapa 6): visita de hoje para a técnica do app.
+  const [paula] = (await db.withTransaction(systemContext(randomUUID()), (tx) =>
+    tx.execute(sql`SELECT id FROM app_user WHERE email = 'tecnico.app.e2e@exemplo.test'`),
+  )) as unknown as { id: string }[];
+  await popularVisitasDoTecnico(db, {
+    storageDir: join(process.cwd(), "tmp", "demo-armazenamento"),
+    segredo: E2E.secret,
+    certKey: E2E.certKey,
+    tecnicoId: paula?.id as string,
+    baseURL: base,
+  });
   await db.close();
 }
 

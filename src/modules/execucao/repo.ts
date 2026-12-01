@@ -210,6 +210,41 @@ export async function visitasParaOAparelho(tx: Tx, ids: string[]): Promise<Visit
   }));
 }
 
+/** TL-200 aba "Finalizadas": visita registrada que o técnico finalizou (RN-165, decisão B12). */
+export interface VisitaFinalizadaDoTecnico {
+  id: string;
+  /** `execution_date` (`YYYY-MM-DD`). */
+  dataDeExecucao: string;
+  local: { codigo: string; nome: string; bairro: string | null; cidade: string; uf: string };
+  equipamentos: number;
+  /** `visit_report.status` ("Relatório não enviado" = `RASCUNHO`). */
+  relatorio: "RASCUNHO" | "AGUARDANDO_ASSINATURA" | "ASSINADO_CLIENTE" | null;
+}
+
+/** Sem limite de tempo (B12), da mais recente para a mais antiga, em páginas. */
+export async function finalizadasDoTecnico(
+  tx: Tx,
+  tecnicoId: string,
+  p: { limite: number; deslocamento: number },
+): Promise<VisitaFinalizadaDoTecnico[]> {
+  const r = await tx.execute(sql`SELECT v.id,
+      to_char(v.execution_date, 'YYYY-MM-DD') AS "dataDeExecucao",
+      json_build_object('codigo', s.code, 'nome', s.name, 'bairro', s.address_neighborhood,
+        'cidade', s.address_city, 'uf', s.address_state) AS local,
+      (SELECT count(DISTINCT o.equipment_id)::int FROM visit_occurrence vo
+         JOIN occurrence o ON o.id = vo.occurrence_id
+        WHERE vo.visit_id = v.id AND vo.removed_at IS NULL) AS equipamentos,
+      vr.status AS relatorio
+    FROM visit v
+    JOIN site s ON s.id = v.site_id
+    LEFT JOIN visit_report vr ON vr.visit_id = v.id
+    WHERE v.status = 'REGISTRADA' AND v.finalized_by_user_id = ${tecnicoId}
+      AND v.deleted_at IS NULL
+    ORDER BY v.execution_date DESC, v.finished_at DESC, v.id
+    LIMIT ${p.limite} OFFSET ${p.deslocamento}`);
+  return r as unknown as VisitaFinalizadaDoTecnico[];
+}
+
 /** Texto padrão vigente (maior versão; 03 §2.11 `standard_text`). */
 export async function textoVigente(
   tx: Tx,

@@ -35,6 +35,13 @@ export const E2E = {
       senha: "frase longa da emissao",
       perfil: "ADM",
     },
+    {
+      // Técnico do app (tecnico.spec): tem a visita de hoje e não troca de senha em outro spec.
+      nome: "Paula Técnica do App E2E",
+      email: "tecnico.app.e2e@exemplo.test",
+      senha: "frase longa da paula",
+      perfil: "TECNICO",
+    },
   ],
   /** Dados de demonstração criados pelo servidor (`popularDemo`), lidos pelos specs. */
   demoFile: join(process.cwd(), "tmp", "e2e-demo.json"),

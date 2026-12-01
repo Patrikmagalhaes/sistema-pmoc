@@ -14,6 +14,7 @@ export {
   HORARIO,
   mesDeReferencia,
   noMesDeReferencia,
+  visitaAtrasada,
 } from "@/lib/agenda";
 
 /** Ações da agenda (04 TL-131 "Ações por estado"). Lançamento manual e correção: Etapa 7. */
@@ -73,21 +74,6 @@ export function mudancasDeAgenda(
   }
   if (atual.estado === "A_AGENDAR") m.push({ campo: "ESTADO", de: "A_AGENDAR", para: "AGENDADA" });
   return m;
-}
-
-/**
- * RN-109: `AGENDADA` com data < hoje, ou `EM_ANDAMENTO` iniciada antes de hoje, aparece como atrasada.
- * O estado não muda sozinho. `inicio` = dia do início em São Paulo.
- */
-export function visitaAtrasada(
-  estado: EstadoVisita,
-  data: string | null,
-  inicio: string | null,
-  hoje: string,
-): boolean {
-  const referencia =
-    estado === "AGENDADA" ? data : estado === "EM_ANDAMENTO" ? (inicio ?? data) : null;
-  return referencia !== null && referencia < hoje;
 }
 
 const quando = (data: string | null, horario: string | null) =>

@@ -13,7 +13,7 @@ export default defineConfig({
     ? undefined
     : {
         // Banco embutido + migrações + usuários fictícios + next dev (tests/e2e/server.ts).
-        command: "node node_modules/tsx/dist/cli.mjs --conditions=react-server tests/e2e/server.ts",
+        command: "node --import tsx --import ./tests/e2e/sem-server-only.mjs tests/e2e/server.ts",
         url: `${E2E.baseURL}/login`,
         timeout: 300_000,
         reuseExistingServer: false,

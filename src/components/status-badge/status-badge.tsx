@@ -26,7 +26,15 @@ export function StatusBadge<K extends TipoEstado>({
   let rotulo = e.rotulo;
   if (n !== undefined) rotulo = rotulo.replace("{n} dias", n === 1 ? "1 dia" : `${n} dias`);
   return (
-    <Selo tom={e.tom} icone={e.icone} rotulo={rotulo} tamanho={tamanho} className={className} />
+    <Selo
+      tom={e.tom}
+      icone={e.icone}
+      rotulo={rotulo}
+      tamanho={tamanho}
+      className={className}
+      // doc 08 §2.3: "Enviando…" com o ícone girando.
+      girar={tipo === "envio" && valor === "ENVIANDO"}
+    />
   );
 }
 
@@ -49,12 +57,14 @@ function Selo({
   rotulo,
   tamanho = "md",
   className,
+  girar = false,
 }: {
   tom: TomEstado;
   icone?: LucideIcon;
   rotulo: string;
   tamanho?: "md" | "lg";
   className?: string;
+  girar?: boolean;
 }) {
   return (
     <span
@@ -66,7 +76,13 @@ function Selo({
         className,
       )}
     >
-      {Icone && <Icone size={16} className="shrink-0" aria-hidden="true" />}
+      {Icone && (
+        <Icone
+          size={16}
+          className={cn("shrink-0", girar && "animate-spin motion-reduce:animate-none")}
+          aria-hidden="true"
+        />
+      )}
       <span>{rotulo}</span>
     </span>
   );

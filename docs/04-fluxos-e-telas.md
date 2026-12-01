@@ -1473,6 +1473,12 @@ Todas seguem PW-01 a PW-08. Coluna "Offline" = comportamento sem conexão no MVP
 | Erro | Padrão §1.2; se há lista guardada, mostra-a com "Não foi possível atualizar". |
 | Offline | Mostra a última lista guardada com "Atualizado em {hora}". |
 
+**Implementação (Etapa 6, 01/12/2026):**
+- **Página única do app:** todas as rotas `/tecnico/...` do §4.0 (TL-200 a TL-207) são servidas pela mesma página, que troca de tela no navegador. Assim o técnico navega entre visitas e equipamentos sem rede (05 §6.3). TL-010 continua página do servidor.
+- **Moldura (doc 08 §4.1.3):** barra de título com `‹`, título da tela, indicador de envios (abre TL-207, com o número de itens pendentes) e menu do usuário; faixa `OFFLINE`; barra inferior "Visitas | Notificações" em TL-200 e TL-010.
+- **Próximas:** vem do aparelho. Cartão com local (nome e código), estado, data e horário, endereço resumido, nº de equipamentos, "Atrasada" (RN-109 com os dados do aparelho) e o estado de envio da visita quando há algo pendente. Na primeira abertura, esqueleto até a agenda chegar; sem conseguir baixar, estado `ERRO`. "Atualizado em {hora}" aparece sem conexão ou quando a atualização falha ("Não foi possível atualizar."). Aviso de envios há mais de 24 h (decisão C3): "Há envios esperando há mais de 24 horas." / "Abra o app com internet para enviar ao escritório." (UI). "Puxar para atualizar" sincroniza.
+- **Finalizadas:** `GET /api/sync/v1/finalizadas?pagina=` (05 §6.4), 20 por página com "Ver mais", da mais recente para a mais antiga. Sem conexão e sem lista vista nesta abertura: "Sem conexão." / "As visitas finalizadas aparecem quando houver internet." (UI). Tocar uma visita finalizada não abre nada até a TL-205 existir (Etapa 8; decisão do usuário de 01/12/2026).
+
 #### TL-201 – Detalhe da visita
 | Campo exibido | Origem |
 |---|---|
@@ -1491,6 +1497,8 @@ Todas seguem PW-01 a PW-08. Coluna "Offline" = comportamento sem conexão no MVP
 | Carregando / Erro | Padrão §1.2. |
 | `NAO_ENCONTRADO` | E-11.2. |
 | Offline | Mostra dados guardados; "Iniciar" conforme DFT-06. |
+
+**Implementação (Etapa 6, 01/12/2026):** confirmação "Iniciar a visita?" / "A visita passa para Em andamento e você começa a registrar as atividades." (UI). Sem conexão e com a permissão offline vencida (05 §6.8), "Iniciar visita" fica desabilitado com "Conecte-se para iniciar a visita." (UI). "Abrir endereço no mapa" abre a busca do endereço no Google Maps [A VALIDAR], função única `urlDoMapa`. Visita que não está no aparelho: `NAO_ENCONTRADO` com o texto de E-11.2 e "Ir para Minhas visitas".
 
 #### TL-202 – Execução – equipamentos
 | Campo exibido | Origem |
@@ -1873,6 +1881,8 @@ O mesmo botão "Baixar mais 7 dias" aparece no fim da aba Próximas de TL-200.
 | Vazio | "Tudo enviado." com a hora da última sincronização. |
 | Offline | Lista visível; ações desabilitadas com "Sem conexão. Os dados estão salvos no aparelho." |
 | Erro definitivo | Item com 409 ou 422 mostra a mensagem do servidor (ex.: E-11.14) e "O escritório vai conferir este registro." (vira `sync_review_item`). |
+
+**Implementação (Etapa 6, 01/12/2026):** itens agrupados por visita (local e data), com tipo ("Início", "Registro", "Observação", "Foto", "Foto excluída", "Comprovante"), a atividade e a TAG quando houver, e o estado de envio (PW-03). "O escritório vai conferir este registro." só aparece no item que o servidor guardou para o escritório (resposta `conflito`, 409, que vira `sync_review_item`); o item recusado como erro definitivo (422/404) mostra só a mensagem do servidor, porque não é guardado lá (05 §6.4). Avisos da moldura do app (UI): sessão expirada ("Sua sessão expirou." / "Entre de novo para continuar enviando. Seus dados estão salvos no aparelho." e botão "Entrar", que leva ao TL-001 com retorno; 04 §1.2 `SESSAO_EXPIRADA`), versão antiga ("Atualize o aplicativo." e "Atualizar"), envios pendentes de outro técnico no aparelho ("Este aparelho tem envios de outro técnico." / "Eles ainda não chegaram ao escritório. Entre com o usuário desse técnico para enviar." e "Sair") e navegador sem IndexedDB ("Este navegador não guarda dados no aparelho." / "Abra o app instalado na tela de início ou use outro navegador.").
 
 #### TL-100 – blocos de sincronização (complemento)
 Dois grupos novos no painel de pendências (decisão D7.9; RF-28 item 8; AF-03), na mesma forma dos grupos de TL-100:

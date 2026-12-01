@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { SEED } from "../../db/seed/data";
+import { hojeEmSaoPaulo } from "../../src/lib/hoje";
 import { type ArquivosDeps, prepararEnvio } from "../../src/modules/arquivos";
 import { criarTipo, incluirAtividade, obterTipo } from "../../src/modules/biblioteca";
 import { criarCliente, criarContrato, criarLocal } from "../../src/modules/clientes";
@@ -17,10 +18,13 @@ import {
   salvarRt,
 } from "../../src/modules/empresa";
 import { criarEquipamento } from "../../src/modules/equipamentos";
-import { criarPmoc } from "../../src/modules/pmoc";
+import { criarPmoc, emitirPmoc, obterPmoc } from "../../src/modules/pmoc";
+import { agendarVisita } from "../../src/modules/visitas";
 import { buildContext } from "../../src/server/context";
 import { chaveDeBase64 } from "../../src/server/crypto";
 import type { Database } from "../../src/server/db";
+import { assinarPdfComA1 } from "../../src/server/pdf/assinar";
+import { gerarPdfPmoc } from "../../src/server/pdf/pmoc";
 import { armazenamentoLocal } from "../../src/server/storage";
 import { gerarPkcs12 } from "../fixtures/certificado";
 
@@ -194,4 +198,110 @@ export async function popularDemo(
   );
   const { id: pmocId } = await criarPmoc(adm(), { contratoId, copiarDoAnterior: false }, deps);
   return { clienteId, localId, contratoId, pmocId };
+}
+
+export interface VisitasDoTecnicoDemo {
+  /** Visita do mês atual, agendada para hoje às 08:00. */
+  visitaId: string;
+  localNome: string;
+}
+
+/**
+ * App do técnico (Etapa 6): PMOC emitido (cliente, local "Torre A", 2 splits com 3 atividades mensais:
+ * verificação, medição em V e uma que exige foto) e a visita do mês atual agendada para hoje ao
+ * técnico. Chamar depois de `popularDemo` (empresa, RT e certificado já cadastrados).
+ */
+export async function popularVisitasDoTecnico(
+  db: Database,
+  o: { storageDir: string; segredo: string; certKey: string; tecnicoId: string; baseURL: string },
+): Promise<VisitasDoTecnicoDemo> {
+  const adm = () =>
+    buildContext({
+      userId: SEED.admUserId,
+      role: "ADM",
+      requestId: randomUUID(),
+      source: "WEB_ADM",
+    });
+  const deps = { db };
+  const { id: tipoId } = await criarTipo(
+    adm(),
+    { nome: "Split (app do técnico)", sigla: "SPT", grupos: ["Padrão"] },
+    deps,
+  );
+  const atividades = [
+    { titulo: "Limpar filtros de ar", natureza: "VERIFICACAO", unidade: null, exigeFoto: false },
+    { titulo: "Medir tensão de alimentação", natureza: "MEDICAO", unidade: "V", exigeFoto: false },
+    {
+      titulo: "Verificar dreno e bandeja",
+      natureza: "VERIFICACAO",
+      unidade: null,
+      exigeFoto: true,
+    },
+  ] as const;
+  for (const [i, a] of atividades.entries()) {
+    await incluirAtividade(adm(), { tipoId, ...a, periodicidade: "MM", ordem: i + 1 }, deps);
+  }
+  const grupoId = (await obterTipo(adm(), tipoId, deps))?.grupos[0]?.id as string;
+
+  const { id: clienteId } = await criarCliente(
+    adm(),
+    {
+      razaoSocial: "Condomínio Demonstração do App",
+      cnpj: cnpjDeDemonstracao("223456780001"),
+      endereco: ENDERECO,
+    },
+    deps,
+  );
+  const localNome = "Torre A";
+  const { id: localId } = await criarLocal(
+    adm(),
+    { clienteId, nome: localNome, endereco: ENDERECO },
+    deps,
+  );
+  for (const ambiente of ["Sala 101", "Sala 102"]) {
+    await criarEquipamento(adm(), { localId, tipoId, grupoId, ambiente }, deps);
+  }
+  const hoje = new Date();
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const { id: contratoId } = await criarContrato(
+    adm(),
+    {
+      localId,
+      inicio: iso(new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth(), 1))),
+      fim: iso(new Date(Date.UTC(hoje.getFullYear() + 1, hoje.getMonth(), 0))),
+      art: "ART-APP-1",
+    },
+    deps,
+  );
+  const { id: pmocId } = await criarPmoc(adm(), { contratoId, copiarDoAnterior: false }, deps);
+  const emissao = {
+    db,
+    armazenamento: armazenamentoLocal(o.storageDir, o.segredo),
+    chaveCertificado: chaveDeBase64(o.certKey),
+    gerarPdf: gerarPdfPmoc,
+    assinarPdf: assinarPdfComA1,
+    urlVerificacao: (c: string) => `${o.baseURL}/verificar/${c}`,
+    versaoApp: "demo",
+  };
+  const rowVersion = (await obterPmoc(adm(), pmocId, deps))?.rowVersion ?? 0;
+  await emitirPmoc(adm(), { pmocId, rowVersion }, emissao, hoje);
+
+  const [v] = (await db.withTransaction(adm(), (tx) =>
+    tx.execute(sql`SELECT id, row_version FROM visit
+      WHERE pmoc_id = ${pmocId} AND reference_month_index = 1`),
+  )) as unknown as { id: string; row_version: number }[];
+  if (!v) throw new Error("Visita do mês 1 não criada na emissão.");
+  await agendarVisita(
+    adm(),
+    {
+      id: v.id,
+      rowVersion: v.row_version,
+      data: hojeEmSaoPaulo(hoje),
+      horario: "08:00",
+      tecnicoId: o.tecnicoId,
+    },
+    deps,
+    hoje,
+  );
+  return { visitaId: v.id, localNome };
 }

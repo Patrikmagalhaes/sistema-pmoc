@@ -8,9 +8,13 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  CloudCheck,
+  CloudOff,
   FileCheck,
   FileClock,
   FilePen,
+  HardDrive,
+  Loader2,
   type LucideIcon,
   Minus,
   Play,
@@ -67,6 +71,17 @@ export const ESTADOS = {
     PENDENTE: { rotulo: "Pendente", tom: "warning", icone: Clock },
     OK: { rotulo: "OK", tom: "success", icone: Check },
     NOK: { rotulo: "NOK", tom: "danger", icone: X },
+  },
+  /** Sincronização do PWA (PW-03). `ENVIANDO` gira o ícone. */
+  envio: {
+    SALVO_NO_APARELHO: { rotulo: "Salvo no aparelho", tom: "neutral", icone: HardDrive },
+    ENVIANDO: { rotulo: "Enviando…", tom: "info", icone: Loader2 },
+    ENVIADO: { rotulo: "Enviado", tom: "success", icone: CloudCheck },
+    NAO_ENVIADO: {
+      rotulo: "Não enviado – nova tentativa automática",
+      tom: "warning",
+      icone: CloudOff,
+    },
   },
   certificado: {
     VALIDO: { rotulo: "Válido", tom: "success", icone: ShieldCheck },

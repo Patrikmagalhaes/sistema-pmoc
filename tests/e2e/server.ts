@@ -1,7 +1,7 @@
 /**
  * Ambiente dos testes E2E: Postgres 16 embutido + migrações + usuários fictícios com senha + dados de demonstração
  * (`popularDemo`, PMOC em rascunho para o emissao.spec) + `next dev`.
- * Rodado pelo `webServer` do Playwright com `tsx --conditions=react-server` (módulos `server-only`).
+ * Rodado pelo `webServer` do Playwright com `tsx` e `sem-server-only.mjs` (módulos `server-only`).
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -18,8 +18,8 @@ import { createAuth } from "../../src/server/auth/config";
 import { systemContext } from "../../src/server/context";
 import { createDatabase } from "../../src/server/db";
 import { memoryEmailSender } from "../../src/server/email";
-import { E2E } from "./dados";
-import { popularDemo } from "./demo-dados";
+import { E2E, usuarioPorEmail } from "./dados";
+import { popularDemo, popularVisitasDoTecnico } from "./demo-dados";
 
 const freePort = () =>
   new Promise<number>((resolve, reject) => {
@@ -96,12 +96,27 @@ const demo = await popularDemo(db, {
   certKey: E2E.certKey,
 });
 mkdirSync(dirname(E2E.demoFile), { recursive: true });
-writeFileSync(E2E.demoFile, JSON.stringify(demo));
+// App do técnico (tecnico.spec): PMOC emitido e a visita de hoje para a técnica do app.
+const [paula] = (await db.withTransaction(systemContext(randomUUID()), (tx) =>
+  tx.execute(
+    sql`SELECT id FROM app_user WHERE email = ${usuarioPorEmail("tecnico.app.e2e@exemplo.test").email}`,
+  ),
+)) as unknown as { id: string }[];
+const tecnico = await popularVisitasDoTecnico(db, {
+  storageDir: E2E.storageDir,
+  segredo: E2E.secret,
+  certKey: E2E.certKey,
+  tecnicoId: paula?.id as string,
+  baseURL: E2E.baseURL,
+});
+writeFileSync(E2E.demoFile, JSON.stringify({ ...demo, tecnico }));
 await db.close();
 
+const modoDoNext = process.env.E2E_NEXT === "start" ? "start" : "dev";
 const next = spawn(
   process.execPath,
-  ["node_modules/next/dist/bin/next", "dev", "-p", String(E2E.port)],
+  // `E2E_NEXT=start`: build de produção (`pnpm build` antes), com o service worker do PWA (05 §6.3).
+  ["node_modules/next/dist/bin/next", modoDoNext, "-p", String(E2E.port)],
   {
     stdio: "inherit",
     env: {
@@ -113,6 +128,8 @@ const next = spawn(
       EMAIL_DEV_DIR: E2E.emailDir,
       STORAGE_DEV_DIR: E2E.storageDir,
       CERT_ENCRYPTION_KEY: E2E.certKey,
+      // `next dev` em pasta própria (convive com a demonstração local); `next start` usa o build.
+      ...(modoDoNext === "dev" ? { PMOC_NEXT_DIST: ".next-e2e" } : {}),
     },
   },
 );

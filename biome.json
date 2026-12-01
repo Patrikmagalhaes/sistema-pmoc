@@ -4,6 +4,7 @@
     "includes": [
       "**",
       "!.next",
+      "!.next-e2e",
       "!node_modules",
       "!db/migrations/meta",
       "!next-env.d.ts",

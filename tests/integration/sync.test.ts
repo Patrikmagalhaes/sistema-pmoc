@@ -15,6 +15,7 @@ import {
   ErroExecucao,
   enviarOperacoes,
   finalizarVisita,
+  listarFinalizadas,
   prepararFoto,
   type ResultadoDaOperacao,
 } from "../../src/modules/execucao";
@@ -965,5 +966,32 @@ describe("finalização: POST finalize (FL-11 passo 11; RN-085 a RN-087; VR-1)",
     expect(adm).toMatchObject({ codigo: "SEM_PERMISSAO", status: 403 });
     const [v] = await amb.owner`SELECT status FROM visit WHERE id = ${cen.visitaId}`;
     expect(v?.status).toBe("EM_ANDAMENTO");
+  });
+
+  it("TL-200 Finalizadas: só as visitas que o próprio técnico finalizou (B13)", async () => {
+    const cen = await cenario(t1);
+    await enviar(t1, [
+      iniciar(cen),
+      registro(cen, cen.oc.verificacao),
+      registro(cen, cen.oc.medicao, { resultado: "NOK", observacao: "Sem acesso ao quadro." }),
+      registro(cen, cen.oc.foto),
+    ]);
+    await comFoto(cen);
+    await finalizar(t1, cen.visitaId);
+
+    const doA = await listarFinalizadas(ctxDe(t1), cabDe(), { pagina: 1 }, amb.deps);
+    const [execucao] = await amb.owner`SELECT to_char(execution_date, 'YYYY-MM-DD') AS d
+      FROM visit WHERE id = ${cen.visitaId}`;
+    expect(doA.visitas.find((x) => x.id === cen.visitaId)).toEqual({
+      id: cen.visitaId,
+      dataDeExecucao: execucao?.d,
+      local: expect.objectContaining({ nome: "Unidade" }),
+      equipamentos: 1,
+      relatorio: "RASCUNHO", // "Relatório não enviado"
+    });
+    const doB = await listarFinalizadas(ctxDe(t2), cabDe(), { pagina: 1 }, amb.deps);
+    expect(doB.visitas.map((x) => x.id)).not.toContain(cen.visitaId);
+    const adm = await erroDe(listarFinalizadas(admCtx(), cabDe(), { pagina: 1 }, amb.deps));
+    expect(adm).toMatchObject({ codigo: "SEM_PERMISSAO", status: 403 });
   });
 });

@@ -137,6 +137,7 @@ export function apiFalsa(padrao: { agenda?: AgendaDoAparelho } = {}) {
         duplicada: false,
       }),
     ),
+    finalizadas: vi.fn(),
     finalizar: vi.fn(),
   } satisfies Record<keyof ApiDoAparelho, unknown>;
 }

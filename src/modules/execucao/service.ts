@@ -184,6 +184,39 @@ export async function baixarAgenda(
   });
 }
 
+/** Implementação: visitas por página da aba "Finalizadas" (TL-200). */
+export const FINALIZADAS_POR_PAGINA = 20;
+
+export interface FinalizadasDoTecnico {
+  visitas: repo.VisitaFinalizadaDoTecnico[];
+  temMais: boolean;
+}
+
+/**
+ * `GET finalizadas?pagina=` (TL-200 aba "Finalizadas"; RN-165, decisão B12): as visitas que o
+ * técnico finalizou, sem limite de tempo. Não ficam no aparelho (05 §6.2): só com conexão.
+ */
+export async function listarFinalizadas(
+  ctx: RequestContext,
+  cab: Cabecalhos,
+  e: { pagina: number },
+  deps: ExecucaoDeps,
+): Promise<FinalizadasDoTecnico> {
+  const tecnicoId = exigirTecnico(ctx);
+  const pagina = Math.max(1, Math.trunc(e.pagina) || 1);
+  return deps.db.withTransaction(ctx, async (tx) => {
+    await registrarAparelhoNaTransacao(tx, tecnicoId, cab);
+    const linhas = await repo.finalizadasDoTecnico(tx, tecnicoId, {
+      limite: FINALIZADAS_POR_PAGINA + 1,
+      deslocamento: (pagina - 1) * FINALIZADAS_POR_PAGINA,
+    });
+    return {
+      visitas: linhas.slice(0, FINALIZADAS_POR_PAGINA),
+      temMais: linhas.length > FINALIZADAS_POR_PAGINA,
+    };
+  });
+}
+
 // ---------------------------------------------------------------- push
 
 export type ResultadoDaOperacao =

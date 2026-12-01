@@ -75,3 +75,19 @@ const MESES = [
 /** `2026-11` → `novembro de 2026`. */
 export const nomeDoMes = (mes: string) =>
   `${MESES[Number(mes.slice(5, 7)) - 1]} de ${mes.slice(0, 4)}`;
+
+/**
+ * RN-109: `AGENDADA` com data < hoje, ou `EM_ANDAMENTO` iniciada antes de hoje, aparece como atrasada.
+ * O estado não muda sozinho. `inicio` = dia do início em São Paulo. Usada também no app do técnico
+ * (TL-200), que mostra a etiqueta com os dados guardados no aparelho.
+ */
+export function visitaAtrasada(
+  estado: string,
+  data: string | null,
+  inicio: string | null,
+  hoje: string,
+): boolean {
+  const referencia =
+    estado === "AGENDADA" ? data : estado === "EM_ANDAMENTO" ? (inicio ?? data) : null;
+  return referencia !== null && referencia < hoje;
+}

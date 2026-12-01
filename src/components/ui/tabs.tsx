@@ -10,21 +10,34 @@ export function Tabs({
   ativa,
   abas,
   rotulo = "Seções",
+  navegar,
 }: {
   base: string;
   ativa: string;
   abas: { id: string; rotulo: string; contador?: number }[];
   rotulo?: string;
+  /** App do técnico: troca de aba no navegador, sem ir ao servidor (funciona sem rede). */
+  navegar?: (href: string) => void;
 }) {
   return (
     <nav aria-label={rotulo} className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
       <ul className="flex min-w-max gap-1 border-b border-border">
         {abas.map((a) => {
           const atual = a.id === ativa;
+          const href = `${base}${base.includes("?") ? "&" : "?"}aba=${a.id}`;
           return (
             <li key={a.id}>
               <Link
-                href={`${base}${base.includes("?") ? "&" : "?"}aba=${a.id}`}
+                href={href}
+                prefetch={navegar ? false : undefined}
+                onClick={
+                  navegar
+                    ? (e) => {
+                        e.preventDefault();
+                        navegar(href);
+                      }
+                    : undefined
+                }
                 aria-current={atual ? "page" : undefined}
                 className={cn(
                   "-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-body-strong no-underline hover:no-underline",

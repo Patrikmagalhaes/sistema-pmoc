@@ -8,6 +8,7 @@ import type { FaltantesDaAtividade } from "@/lib/execucao";
 import { VERSAO_APP } from "@/lib/versao-app";
 import type {
   AgendaDoAparelho,
+  FinalizadasDoTecnico,
   PreparoDeFoto,
   ResultadoDaOperacao,
   ResultadoDoEnvio,
@@ -114,6 +115,8 @@ export function criarApi(deps: ApiDeps) {
         method: "POST",
         body: JSON.stringify(operacao),
       }),
+    /** TL-200 aba "Finalizadas" (só com conexão, 05 §6.2). */
+    finalizadas: (pagina: number) => chamar<FinalizadasDoTecnico>(`finalizadas?pagina=${pagina}`),
     finalizar: (visitaId: string) =>
       chamar<VisitaFinalizada>("finalize", { method: "POST", body: JSON.stringify({ visitaId }) }),
 

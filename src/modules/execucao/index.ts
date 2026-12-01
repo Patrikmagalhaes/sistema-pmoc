@@ -14,7 +14,7 @@ export {
   type OperacaoDeSync,
   resolverConflito,
 } from "./domain/resolveConflict";
-export type { VisitaDoAparelho } from "./repo";
+export type { VisitaDoAparelho, VisitaFinalizadaDoTecnico } from "./repo";
 export {
   finalizarSchema,
   fotoSchema,
@@ -34,7 +34,10 @@ export {
   ErroExecucao,
   type ExecucaoDeps,
   enviarOperacoes,
+  FINALIZADAS_POR_PAGINA,
+  type FinalizadasDoTecnico,
   finalizarVisita,
+  listarFinalizadas,
   MENSAGEM_FALTANTES,
   MENSAGEM_SYNC,
   type PreparoDeFoto,
