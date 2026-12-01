@@ -1517,6 +1517,8 @@ Todas seguem PW-01 a PW-08. Coluna "Offline" = comportamento sem conexão no MVP
 | Erro | Falha ao enviar: indicador por equipamento; a tela continua usável. |
 | Offline | Faixa `OFFLINE`; uso normal. |
 
+**Implementação (Etapa 6, 01/12/2026):** uma atividade conta como feita quando não falta nada nela (RN-085, os mesmos motivos do TL-204); o equipamento com todas feitas mostra "Completo". Ocorrências já resolvidas pelo escritório (CF-09) ou fora do plano (CF-06) aparecem no TL-203 só para leitura e não contam no progresso. `ActionBar`: "{x} de {y} equipamentos completos · {a} de {b} atividades" (doc 08 FE-H1.6) e "Revisar e finalizar". O estado de envio por equipamento aparece quando há algo não enviado, como no TL-200. Visita ainda não iniciada no aparelho: aviso "Inicie a visita para registrar as atividades." com "Ir para a visita" (TL-201) (UI).
+
 #### TL-203 – Execução – registro do equipamento
 - **Objetivo:** registrar cada atividade (RF-21).
 - Cabeçalho: TAG, tipo, grupo, ambiente, marca, modelo.
@@ -1546,6 +1548,14 @@ Atividades em ordem RN-051. Atividade de ocorrência `PENDENTE` incluída de out
 | Erro | Envio falhou: indicador "Não enviado" por atividade/foto (E-11.10); validação: E-11.5 a E-11.7. |
 | Offline | Uso normal (E-11.8). |
 | Somente leitura | Visita `REGISTRADA` ou que não é mais dele: sem ações. |
+
+**Implementação (Etapa 6, 01/12/2026):**
+- **Gravação automática (PW-01):** toques (OK, NOK, "Requer corretiva", "Limpar marcação") gravam na hora; texto, 0,8 s depois da última tecla, ao sair do campo, ao trocar de tela e ao esconder o app (implementação). O envio sai 1 s depois da última gravação, para toques seguidos irem juntos, e respeita a espera crescente depois de falha (05 §6.4).
+- **Valor medido:** aparece com OK (obrigatório) e com NOK (opcional); teclado decimal, vírgula ou ponto, até 10 dígitos inteiros e 4 decimais (`numeric(14,4)`); texto não entra (E-11.7). "Limpar marcação" tira OK/NOK e "Requer corretiva" e mantém valor e observação.
+- **Erros dos campos** (E-11.5, E-11.6, RN-193) aparecem depois de sair do campo ou ao chegar pelo TL-204 (`?atividade={ocorrência}`), que rola até a atividade, contorna em vermelho e mostra "Falta: sem marcação" / "sem foto". Recusa do aparelho: "Não foi possível salvar no aparelho. Tente de novo."; observação geral já enviada esvaziada: "A observação já enviada não pode ficar em branco." (UI).
+- **Fotos:** uma seção por equipamento (a foto é do equipamento, RN-185), com "{n}/10" e "Foto obrigatória" quando alguma atividade exige; a atividade que exige foto também mostra a etiqueta. Ao escolher pela câmera ou galeria, a foto é convertida (05 §6.7) e abre "Nova foto" com prévia, legenda e atividade opcionais, "Salvar foto" e "Descartar": legenda e vínculo são definidos antes de gravar, porque a API não tem operação para alterá-los depois (05 §6.4). Miniatura com o estado de envio em ícone. "Excluir foto" pede confirmação ("Excluir foto?" / "A foto sai do registro deste equipamento.", FE-H5.1); foto que nunca chegou ao servidor sai do aparelho com o envio. O "Desfazer" do toast (doc 08 §5.9, [A VALIDAR]) não entra: a exclusão vai ao servidor em seguida e a API não tem operação de restaurar.
+- **Cabeçalho** do equipamento fixo logo abaixo da barra de título (doc 08 FE-H6.4). Ocorrência resolvida pelo escritório: "Resolvida pelo escritório."; fora do plano: "Fora do plano." (UI), sem ações.
+- **`ActionBar`:** "Anterior" · "{x} de {y} atividades" · "Próximo" (nomes acessíveis "Equipamento anterior" e "Próximo equipamento"); no último equipamento, "Revisar e finalizar" (TL-204).
 
 #### TL-204 – Revisar e finalizar
 | Campo exibido | Origem |

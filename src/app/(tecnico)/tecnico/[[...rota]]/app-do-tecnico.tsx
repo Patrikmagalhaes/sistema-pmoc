@@ -5,7 +5,9 @@ import { LinkDoApp, useRota } from "@/pwa/navegacao";
 import { caminho } from "@/pwa/rotas";
 import { DetalheDaVisita } from "./detalhe-da-visita";
 import { Envios } from "./envios";
+import { ExecucaoEquipamentos } from "./execucao-equipamentos";
 import { MinhasVisitas } from "./minhas-visitas";
+import { RegistroDoEquipamento } from "./registro-do-equipamento";
 
 /**
  * Telas do app do técnico (TL-200 a TL-207), escolhidas pela URL no navegador: trocar de tela não
@@ -18,6 +20,17 @@ export function AppDoTecnico() {
       return <MinhasVisitas aba={rota.aba} />;
     case "TL-201":
       return <DetalheDaVisita key={rota.visitaId} visitaId={rota.visitaId} />;
+    case "TL-202":
+      return <ExecucaoEquipamentos key={rota.visitaId} visitaId={rota.visitaId} />;
+    case "TL-203":
+      // Chave por equipamento: o rascunho da tela não passa de um equipamento para o outro.
+      return (
+        <RegistroDoEquipamento
+          key={`${rota.visitaId}/${rota.equipamentoId}`}
+          visitaId={rota.visitaId}
+          equipamentoId={rota.equipamentoId}
+        />
+      );
     case "TL-207":
       return <Envios />;
     default:

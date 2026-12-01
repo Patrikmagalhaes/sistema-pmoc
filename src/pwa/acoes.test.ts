@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { bancoDeTeste, existe, visitaDoServidor } from "../../tests/fixtures/pwa";
 import {
+  adicionarFoto,
   ErroNoAparelho,
   estadoNoAparelho,
+  excluirFoto,
+  fotosAtivasDoEquipamento,
   iniciarVisita,
   salvarObservacao,
   salvarRegistro,
@@ -165,5 +168,104 @@ describe("salvarObservacao (RF-21.5; 03 §2.8)", () => {
     await expect(
       salvarObservacao(db, { visitaId: v.id, equipamentoId: eq, observacao: "" }),
     ).rejects.toThrow(new ErroNoAparelho("OBSERVACAO_VAZIA"));
+  });
+});
+
+describe("adicionarFoto e excluirFoto (RF-21.5; RN-185; E-11.11)", () => {
+  const eq = existe(v.equipamentos[0]).id;
+  const jpeg = (bytes = 3) => new Blob(["x".repeat(bytes)], { type: "image/jpeg" });
+  const nova = (o: Partial<Parameters<typeof adicionarFoto>[1]> = {}) => ({
+    visitaId: v.id,
+    equipamentoId: eq,
+    ocorrenciaId: null,
+    legenda: null,
+    capturadaEm: "2026-12-01T08:10:00.000Z",
+    arquivo: jpeg(),
+    miniatura: jpeg(1),
+    sha256: "a".repeat(64),
+    ...o,
+  });
+
+  it("grava metadados, arquivo e photo.create na fila", async () => {
+    await iniciarVisita(db, v.id);
+    const f = await adicionarFoto(
+      db,
+      nova({ legenda: "  Placa  ", ocorrenciaId: verificacao.ocorrenciaId }),
+    );
+    expect(await db.photos.get(f.id)).toMatchObject({
+      envio: "PENDENTE",
+      excluida: false,
+      legenda: "Placa",
+      tipo: "image/jpeg",
+      bytes: 3,
+      ocorrenciaId: verificacao.ocorrenciaId,
+    });
+    expect(await db.photoFiles.get(f.id)).toBeDefined();
+    const item = (await db.outbox.toArray()).find((i) => i.operacao === "photo.create");
+    expect(item).toMatchObject({
+      alvoId: f.id,
+      baseRowVersion: null,
+      dados: {
+        id: f.id,
+        equipamentoId: eq,
+        ocorrenciaId: verificacao.ocorrenciaId,
+        legenda: "Placa",
+        capturadaEm: "2026-12-01T08:10:00.000Z",
+      },
+    });
+  });
+
+  it("recusa antes de iniciar, atividade de outro equipamento e o 11º arquivo", async () => {
+    await expect(adicionarFoto(db, nova())).rejects.toThrow(new ErroNoAparelho("NAO_INICIADA"));
+    await iniciarVisita(db, v.id);
+    const deOutro = existe(v.atividades.find((a) => a.equipamentoId !== eq));
+    await expect(adicionarFoto(db, nova({ ocorrenciaId: deOutro.ocorrenciaId }))).rejects.toThrow(
+      new ErroNoAparelho("VISITA_FORA_DO_APARELHO"),
+    );
+    for (let i = 0; i < 10; i++) await adicionarFoto(db, nova());
+    await expect(adicionarFoto(db, nova())).rejects.toThrow(new ErroNoAparelho("LIMITE"));
+    // Excluída não conta no limite.
+    const [primeira] = await fotosAtivasDoEquipamento(db, v.id, eq);
+    await excluirFoto(db, { visitaId: v.id, fotoId: existe(primeira).id });
+    await expect(adicionarFoto(db, nova())).resolves.toBeDefined();
+  });
+
+  it("recusa formato que não é imagem aceita", async () => {
+    await iniciarVisita(db, v.id);
+    await expect(
+      adicionarFoto(db, nova({ arquivo: new Blob(["x"], { type: "image/heic" }) })),
+    ).rejects.toThrow(new ErroNoAparelho("FORMATO"));
+  });
+
+  it("excluir a que nunca foi enviada tira a foto, o arquivo e o envio", async () => {
+    await iniciarVisita(db, v.id);
+    const f = await adicionarFoto(db, nova());
+    await excluirFoto(db, { visitaId: v.id, fotoId: f.id });
+    expect(await db.photos.get(f.id)).toBeUndefined();
+    expect(await db.photoFiles.get(f.id)).toBeUndefined();
+    expect((await db.outbox.toArray()).map((i) => i.operacao)).toEqual(["visit.start"]);
+  });
+
+  it("excluir a recusada de vez (ERRO) também tira tudo e destrava a fila da visita", async () => {
+    await iniciarVisita(db, v.id);
+    const f = await adicionarFoto(db, nova());
+    const item = existe((await db.outbox.toArray()).find((i) => i.alvoId === f.id));
+    await db.outbox.update(item.seq as number, { estado: "ERRO", tentativas: 1 });
+    await excluirFoto(db, { visitaId: v.id, fotoId: f.id });
+    expect(await db.outbox.where("alvoId").equals(f.id).count()).toBe(0);
+  });
+
+  it("excluir a já enviada (ou em envio) marca e põe photo.delete depois do photo.create", async () => {
+    await iniciarVisita(db, v.id);
+    const f = await adicionarFoto(db, nova());
+    const item = existe((await db.outbox.toArray()).find((i) => i.alvoId === f.id));
+    await db.outbox.update(item.seq as number, { tentativas: 1 }); // URL de envio já pedida
+    await excluirFoto(db, { visitaId: v.id, fotoId: f.id });
+    await excluirFoto(db, { visitaId: v.id, fotoId: f.id }); // de novo: nada muda
+    expect(await db.photos.get(f.id)).toMatchObject({ excluida: true });
+    expect(await db.photoFiles.get(f.id)).toBeDefined(); // o photo.create ainda precisa dele
+    const fila = await db.outbox.where("alvoId").equals(f.id).sortBy("seq");
+    expect(fila.map((i) => i.operacao)).toEqual(["photo.create", "photo.delete"]);
+    expect(existe(fila[1]).dados).toEqual({ fotoId: f.id });
   });
 });

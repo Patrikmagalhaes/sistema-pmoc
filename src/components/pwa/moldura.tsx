@@ -1,7 +1,15 @@
 "use client";
 import { Bell, ChevronLeft, ClipboardList, WifiOff } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ContadorDoSino, useNaoLidas } from "@/components/layout/sino";
 import { UserMenu } from "@/components/layout/user-menu";
 import { Alert } from "@/components/ui/alert";
@@ -34,17 +42,35 @@ export function MolduraDoTecnico({
   const [titulo, setTitulo] = useState<string | null>(null);
   const primeiroNivel = telaDePrimeiroNivel(atual);
   const noApp = naPaginaDoApp(atual);
+  const raiz = useRef<HTMLDivElement>(null);
+  const topo = useRef<HTMLElement>(null);
+
+  // `--altura-topo`: altura atual da barra (cresce com a faixa "Sem conexão"), para o que fica fixo
+  // logo abaixo dela (cabeçalho do equipamento no TL-203, doc 08 FE-H6.4).
+  useEffect(() => {
+    const r = raiz.current;
+    const t = topo.current;
+    if (!r || !t || typeof ResizeObserver === "undefined") return;
+    const medir = () => r.style.setProperty("--altura-topo", `${t.offsetHeight}px`);
+    const observador = new ResizeObserver(medir);
+    observador.observe(t);
+    medir();
+    return () => observador.disconnect();
+  }, []);
 
   return (
     <TituloContexto.Provider value={setTitulo}>
-      <div className="flex min-h-dvh flex-col bg-page">
+      <div ref={raiz} className="flex min-h-dvh flex-col bg-page">
         <a
           href="#conteudo"
           className="sr-only z-toast rounded-md bg-surface px-4 py-2 text-link shadow-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
         >
           Pular para o conteúdo
         </a>
-        <header className="sticky top-0 z-nav border-b border-border bg-surface pt-[env(safe-area-inset-top)]">
+        <header
+          ref={topo}
+          className="sticky top-0 z-nav border-b border-border bg-surface pt-[env(safe-area-inset-top)]"
+        >
           <div className="mx-auto flex h-(--size-topbar) max-w-content-pwa items-center gap-1 px-2">
             {!primeiroNivel && noApp && <BotaoVoltar />}
             {/* Texto da barra; o `h1` fica no cabeçalho de cada tela. */}

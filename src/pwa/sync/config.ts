@@ -3,6 +3,8 @@
  * isolados aqui; os demais são de implementação.
  */
 export const CONFIG_SYNC = {
+  /** Implementação: espera depois da última gravação antes de enviar (toques seguidos vão juntos). */
+  envioDepoisDeGravarMs: 1_000,
   /** 05 §6.4 [A VALIDAR]: a cada 2 minutos com o app aberto e conectado. */
   intervaloMs: 2 * 60_000,
   /** Implementação: primeira espera depois de falha de rede ou do servidor; dobra a cada falha. */

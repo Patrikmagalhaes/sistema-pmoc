@@ -11,12 +11,15 @@ export function StatusBadge<K extends TipoEstado>({
   valor,
   n,
   tamanho = "md",
+  compacto = false,
   className,
 }: {
   tipo: K;
   valor: (keyof (typeof ESTADOS)[K] & string) | (string & {});
   n?: number;
   tamanho?: "md" | "lg";
+  /** Só o ícone, com o rótulo no `title` e para leitor de tela (miniatura de foto, TL-203). */
+  compacto?: boolean;
   className?: string;
 }) {
   const e = (
@@ -31,6 +34,7 @@ export function StatusBadge<K extends TipoEstado>({
       icone={e.icone}
       rotulo={rotulo}
       tamanho={tamanho}
+      compacto={compacto}
       className={className}
       // doc 08 §2.3: "Enviando…" com o ícone girando.
       girar={tipo === "envio" && valor === "ENVIANDO"}
@@ -58,6 +62,7 @@ function Selo({
   tamanho = "md",
   className,
   girar = false,
+  compacto = false,
 }: {
   tom: TomEstado;
   icone?: LucideIcon;
@@ -65,12 +70,16 @@ function Selo({
   tamanho?: "md" | "lg";
   className?: string;
   girar?: boolean;
+  compacto?: boolean;
 }) {
+  const soIcone = compacto && Icone !== undefined;
   return (
     <span
       data-slot="estado"
+      title={soIcone ? rotulo : undefined}
       className={cn(
-        "inline-flex max-w-full items-center gap-1 rounded-sm border px-2 align-middle font-medium",
+        "inline-flex max-w-full items-center gap-1 rounded-sm border align-middle font-medium",
+        soIcone ? "size-7 justify-center" : "px-2",
         tamanho === "lg" ? "min-h-8 py-1 text-body" : "min-h-6 py-0.5 text-small",
         CLASSE_TOM[tom],
         className,
@@ -83,7 +92,7 @@ function Selo({
           aria-hidden="true"
         />
       )}
-      <span>{rotulo}</span>
+      <span className={soIcone ? "sr-only" : undefined}>{rotulo}</span>
     </span>
   );
 }

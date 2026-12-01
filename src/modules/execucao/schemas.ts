@@ -4,6 +4,7 @@ import {
   type ConteudoDoComprovante,
   NOME_DO_RESPONSAVEL,
 } from "@/lib/comprovante";
+import { LEGENDA_MAX, TEXTO_MAX } from "@/lib/execucao";
 
 /**
  * Corpo de `/api/sync/v1/*` (05 §6.4). Cada operação leva a chave de idempotência (DM-22), o
@@ -12,8 +13,8 @@ import {
  * serviço.
  */
 
-/** Limite de texto livre (observações) para proteger o banco e o PDF (implementação). */
-export const TEXTO_MAX = 5000;
+/** Limites de texto (observações e legenda) ficam em `@/lib/execucao`, usados também no aparelho. */
+export { LEGENDA_MAX, TEXTO_MAX };
 
 const texto = z.string().max(TEXTO_MAX, `Até ${TEXTO_MAX} caracteres.`);
 
@@ -119,9 +120,6 @@ export const operacaoSchema = z.discriminatedUnion("operacao", [
       .strict(),
   }),
 ]);
-
-/** Implementação: tamanho da legenda da foto. */
-export const LEGENDA_MAX = 500;
 
 /**
  * `POST photos/confirm` (05 §6.4): a foto já enviada ao armazenamento vira `stored_file` + `photo`.

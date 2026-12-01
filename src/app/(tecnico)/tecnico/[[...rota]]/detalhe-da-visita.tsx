@@ -1,12 +1,11 @@
 "use client";
-import { FileQuestion, MapPin, Play } from "lucide-react";
+import { MapPin, Play } from "lucide-react";
 import { useState } from "react";
 import { ActionBar, useTituloDaTela } from "@/components/pwa/moldura";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { DescriptionList } from "@/components/ui/description-list";
 import { Dialog } from "@/components/ui/dialog";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Carregando, Skeleton } from "@/components/ui/skeleton";
 import { dataBr, nomeDoMes } from "@/lib/agenda";
 import { formatarTelefone } from "@/lib/formato";
@@ -16,9 +15,10 @@ import { permissaoOfflineVencida } from "@/pwa/aparelho";
 import { useAppPronto, useConectado, useConsulta, useSincronizacao } from "@/pwa/contexto";
 import { ESTADOS_PENDENTES, lerMeta } from "@/pwa/db";
 import { estadoDeEnvio } from "@/pwa/envio";
-import { LinkDoApp, navegar } from "@/pwa/navegacao";
+import { navegar } from "@/pwa/navegacao";
 import { caminho } from "@/pwa/rotas";
 import { atividadesPorEquipamento, atrasada, enderecoCompleto, urlDoMapa } from "@/pwa/visitas";
+import { VisitaForaDoAparelho } from "./execucao-comum";
 
 /** TL-201 – Detalhe da visita (RF-20.2; FL-11 passos 2 e 3): conferir local e itens; iniciar. */
 export function DetalheDaVisita({ visitaId }: { visitaId: string }) {
@@ -45,20 +45,7 @@ export function DetalheDaVisita({ visitaId }: { visitaId: string }) {
       return <DetalheCarregando />;
     }
     // E-11.2: reatribuída, cancelada ou fora da janela.
-    return (
-      <EmptyState
-        icone={FileQuestion}
-        titulo="Esta visita não está mais com você."
-        acao={
-          <LinkDoApp
-            href={caminho.minhasVisitas()}
-            className="inline-flex h-12 items-center rounded-md bg-action px-4 text-body-strong text-text-on-action no-underline hover:no-underline"
-          >
-            Ir para Minhas visitas
-          </LinkDoApp>
-        }
-      />
-    );
+    return <VisitaForaDoAparelho />;
   }
 
   const estado = estadoNoAparelho(v);

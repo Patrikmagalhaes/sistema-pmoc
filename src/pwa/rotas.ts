@@ -40,7 +40,9 @@ export const caminho = {
   minhasVisitas: (aba?: "finalizadas") => (aba ? `/tecnico?aba=${aba}` : "/tecnico"),
   visita: (id: string) => `/tecnico/visitas/${id}`,
   execucao: (id: string) => `/tecnico/visitas/${id}/execucao`,
-  equipamento: (id: string, eq: string) => `/tecnico/visitas/${id}/equipamentos/${eq}`,
+  /** `atividade`: TL-204 "Ir ao item faltante" leva à atividade e mostra o que falta (RN-085). */
+  equipamento: (id: string, eq: string, atividade?: string) =>
+    `/tecnico/visitas/${id}/equipamentos/${eq}${atividade ? `?atividade=${atividade}` : ""}`,
   finalizar: (id: string) => `/tecnico/visitas/${id}/finalizar`,
   comprovante: (id: string) => `/tecnico/visitas/${id}/comprovante`,
   envios: () => "/tecnico/envios",

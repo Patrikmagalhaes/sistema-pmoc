@@ -5,6 +5,12 @@
  */
 
 export type Resultado = "OK" | "NOK";
+
+/** Limite de texto livre (observações) para proteger o banco e o PDF (implementação). */
+export const TEXTO_MAX = 5000;
+
+/** Implementação: tamanho da legenda da foto. */
+export const LEGENDA_MAX = 500;
 export type NaturezaDaAtividade = "VERIFICACAO" | "MEDICAO";
 
 /** Uma ocorrência ativa da visita, com o que a atividade do plano exige. */

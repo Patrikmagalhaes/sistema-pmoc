@@ -38,3 +38,24 @@ export function sincronizarAutomaticamente(s: Sincronizador, janela: Window = wi
     pararDeOuvir();
   };
 }
+
+const pedidos = new WeakMap<Sincronizador, ReturnType<typeof setTimeout>>();
+
+/**
+ * PW-01 "grava no aparelho e envia em seguida": depois de cada gravação, uma rodada
+ * `CONFIG_SYNC.envioDepoisDeGravarMs` após a última (toques seguidos vão juntos). Sem conexão, ou
+ * com nova tentativa já marcada depois de falha, não faz nada: o gatilho `online` e a espera
+ * crescente cuidam do envio.
+ */
+export function enviarDepoisDeGravar(s: Sincronizador, janela: Window = window): void {
+  clearTimeout(pedidos.get(s));
+  pedidos.set(
+    s,
+    setTimeout(() => {
+      pedidos.delete(s);
+      const proxima = s.estado().proximaTentativaEm;
+      if (!janela.navigator.onLine || (proxima !== null && proxima > Date.now())) return;
+      void s.sincronizar();
+    }, CONFIG_SYNC.envioDepoisDeGravarMs),
+  );
+}
