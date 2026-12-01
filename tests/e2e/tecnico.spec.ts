@@ -30,7 +30,8 @@ async function entrar(page: Page) {
   await page.getByLabel("E-mail").fill(tecnica.email);
   await page.getByLabel("Senha", { exact: true }).fill(tecnica.senha);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page).toHaveURL(/\/tecnico$/);
+  // O primeiro login da execução compila `/api/auth` e `/tecnico` no `next dev`: passa dos 20 s.
+  await expect(page).toHaveURL(/\/tecnico$/, { timeout: 60_000 });
 }
 
 /**
@@ -105,7 +106,9 @@ test("TL-200: aba Finalizadas vem do servidor; vazia para quem não finalizou vi
   await entrar(page);
   await page.getByRole("link", { name: "Finalizadas" }).click();
   await expect(page).toHaveURL(/\/tecnico\?aba=finalizadas$/);
-  await expect(page.getByText("Nenhuma visita finalizada.")).toBeVisible();
+  // Primeira consulta a `/api/sync/v1/finalizadas`: o `next dev` compila a rota agora (no CI, às
+  // vezes passa dos 20 s padrão).
+  await expect(page.getByText("Nenhuma visita finalizada.")).toBeVisible({ timeout: 60_000 });
 });
 
 test("05 §6.3: com o service worker, o app abre e navega sem conexão", async ({
