@@ -1,7 +1,9 @@
+import { ClipboardPen } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert } from "@/components/ui/alert";
+import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/data-table";
 import { DescriptionList } from "@/components/ui/description-list";
@@ -9,6 +11,7 @@ import { Page, PageHeader } from "@/components/ui/page-header";
 import { dataBr, mesDeReferencia } from "@/lib/agenda";
 import { formatarDataHora, mascararCep } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
+import { modoDoLancamento } from "@/modules/execucao";
 import {
   type EventoDoHistorico,
   listarPendenciasParaIncluir,
@@ -53,6 +56,8 @@ export default async function VisitaPage({ params }: { params: Promise<{ id: str
   const hoje = hojeEmSaoPaulo(agora);
   const mes = mesDeReferencia(v.referencia);
   const podeAgendar = v.acoes.agendar || v.acoes.remarcar;
+  // FL-13: lançar (visita não registrada) ou corrigir (REGISTRADA); cancelada não tem (E-13.1).
+  const lancamento = modoDoLancamento(v.estado);
   const [tecnicos, pendencias] = await Promise.all([
     podeAgendar ? listarTecnicosAtivos(s.ctx, deps) : [],
     v.acoes.incluirPendencias ? listarPendenciasParaIncluir(s.ctx, v.id, deps) : [],
@@ -124,6 +129,17 @@ export default async function VisitaPage({ params }: { params: Promise<{ id: str
               />
             )}
             {v.acoes.cancelar && <CancelarVisita id={v.id} rowVersion={v.rowVersion} />}
+            {lancamento && (
+              <Link
+                href={`/adm/visitas/${v.id}/lancamento`}
+                className={buttonClasses({
+                  variant: lancamento === "CORRIGIR" ? "secondary" : "primary",
+                })}
+              >
+                <ClipboardPen size={16} aria-hidden="true" />
+                {lancamento === "CORRIGIR" ? "Corrigir registros" : "Lançar manualmente"}
+              </Link>
+            )}
           </>
         }
       />
@@ -136,9 +152,18 @@ export default async function VisitaPage({ params }: { params: Promise<{ id: str
         </Alert>
       )}
       {v.atrasada && (
-        <Alert tom="danger" titulo="Visita atrasada">
+        <Alert
+          tom="danger"
+          titulo="Visita atrasada"
+          acao={
+            // TL-131 "Atrasada": atalho "Lançar manualmente" (RN-109; FL-13).
+            <Link href={`/adm/visitas/${v.id}/lancamento`} className={buttonClasses({})}>
+              Lançar manualmente
+            </Link>
+          }
+        >
           {v.estado === "AGENDADA"
-            ? "A data agendada já passou e a visita não foi iniciada. Remarque a visita."
+            ? "A data agendada já passou e a visita não foi iniciada. Remarque ou lance manualmente."
             : "A visita foi iniciada antes de hoje e ainda não foi finalizada."}
         </Alert>
       )}

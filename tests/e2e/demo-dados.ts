@@ -20,7 +20,7 @@ import {
 import { criarEquipamento } from "../../src/modules/equipamentos";
 import { criarPmoc, emitirPmoc, obterPmoc } from "../../src/modules/pmoc";
 import { agendarVisita } from "../../src/modules/visitas";
-import { buildContext } from "../../src/server/context";
+import { buildContext, systemContext } from "../../src/server/context";
 import { chaveDeBase64 } from "../../src/server/crypto";
 import type { Database } from "../../src/server/db";
 import { assinarPdfComA1 } from "../../src/server/pdf/assinar";
@@ -204,6 +204,8 @@ export interface VisitasDoTecnicoDemo {
   /** Visita do mês atual, agendada para hoje às 08:00. */
   visitaId: string;
   localNome: string;
+  /** Visita do mês seguinte, `A_AGENDAR`: o ADM a lança pelo painel (lancamento.spec, FL-13). */
+  visitaAAgendarId: string;
 }
 
 /**
@@ -286,11 +288,12 @@ export async function popularVisitasDoTecnico(
   const rowVersion = (await obterPmoc(adm(), pmocId, deps))?.rowVersion ?? 0;
   await emitirPmoc(adm(), { pmocId, rowVersion }, emissao, hoje);
 
-  const [v] = (await db.withTransaction(adm(), (tx) =>
+  const [v, seguinte] = (await db.withTransaction(adm(), (tx) =>
     tx.execute(sql`SELECT id, row_version FROM visit
-      WHERE pmoc_id = ${pmocId} AND reference_month_index = 1`),
+      WHERE pmoc_id = ${pmocId} AND reference_month_index IN (1, 2)
+      ORDER BY reference_month_index`),
   )) as unknown as { id: string; row_version: number }[];
-  if (!v) throw new Error("Visita do mês 1 não criada na emissão.");
+  if (!v || !seguinte) throw new Error("Visitas dos meses 1 e 2 não criadas na emissão.");
   await agendarVisita(
     adm(),
     {
@@ -303,5 +306,14 @@ export async function popularVisitasDoTecnico(
     deps,
     hoje,
   );
-  return { visitaId: v.id, localNome };
+  // Pendências (pendencias.spec, TL-134): todas as ocorrências do mês 3 e a de "Limpar filtros de ar"
+  // de um equipamento no mês 4, como o processamento diário faria (RN-029).
+  await db.withTransaction(systemContext(randomUUID()), (tx) =>
+    tx.execute(sql`UPDATE occurrence o SET status = 'PENDENTE', pending_since = ${hojeEmSaoPaulo(hoje)}::date
+      WHERE o.pmoc_id = ${pmocId} AND (o.month_index = 3 OR (o.month_index = 4
+        AND o.id = (SELECT x.id FROM occurrence x JOIN pmoc_activity pa ON pa.id = x.pmoc_activity_id
+                     WHERE x.pmoc_id = ${pmocId} AND x.month_index = 4
+                       AND pa.title = 'Limpar filtros de ar' ORDER BY x.id LIMIT 1)))`),
+  );
+  return { visitaId: v.id, localNome, visitaAAgendarId: seguinte.id };
 }

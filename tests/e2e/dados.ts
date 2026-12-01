@@ -42,6 +42,13 @@ export const E2E = {
       senha: "frase longa da paula",
       perfil: "TECNICO",
     },
+    {
+      // ADM próprio do lancamento.spec (Etapa 7): ativa o segundo fator sozinho, como o da emissão.
+      nome: "Lia Administradora do Lançamento E2E",
+      email: "adm.lancamento.e2e@exemplo.test",
+      senha: "frase longa do lancamento",
+      perfil: "ADM",
+    },
   ],
   /** Dados de demonstração criados pelo servidor (`popularDemo`), lidos pelos specs. */
   demoFile: join(process.cwd(), "tmp", "e2e-demo.json"),

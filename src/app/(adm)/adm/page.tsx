@@ -33,6 +33,7 @@ import { listarAgenda, listarTecnicosAtivos } from "@/modules/visitas";
 import { empresaDeps } from "@/server/arquivos";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
+import { PendenciasDoPainel } from "./resolver-pendencias";
 import { ResolverRevisao } from "./resolver-revisao";
 
 export const metadata = { title: "Painel de pendências – Sistema PMOC" };
@@ -96,7 +97,7 @@ function Grupo({
 /**
  * TL-100 – Painel de pendências (RF-28; FL-18 passo 4; FL-20): tela inicial do ADM. Filtros do RN-117
  * na URL e um grupo por regra (RN-108 a RN-115), cada um levando à tela que resolve, mais os blocos
- * de sincronização (04 §4.5 TL-100 complemento; AF-03). "Resolver selecionadas" (TL-134) é da Etapa 7.
+ * de sincronização (04 §4.5 TL-100 complemento; AF-03). "Resolver selecionadas" abre o TL-134.
  */
 export default async function PainelPage({ searchParams }: { searchParams: Promise<SP> }) {
   const s = await exigirArea(["ADM"]);
@@ -305,27 +306,8 @@ export default async function PainelPage({ searchParams }: { searchParams: Promi
             total={pendencias.total}
             mostrados={pendencias.linhas.length}
           >
-            <DataTable
-              embutida
-              rotulo="Ocorrências pendentes"
-              linhas={pendencias.linhas}
-              chave={(l) => l.ocorrenciaId}
-              href={(l) =>
-                l.visitaId ? `/adm/visitas/${l.visitaId}` : `/adm/agenda?local=${l.localId}`
-              }
-              colunas={[
-                { titulo: "TAG", celula: (l) => <span className="font-mono">{l.tag}</span> },
-                { titulo: "Cliente", celula: (l) => l.clienteNome, ocultarNoCelular: true },
-                { titulo: "Local", celula: (l) => l.localNome },
-                { titulo: "Atividade", celula: (l) => l.atividade },
-                { titulo: "Mês previsto", celula: (l) => mesDeReferencia(l.mes), numerico: true },
-                {
-                  titulo: "Pendente desde",
-                  celula: (l) => dataBr(l.pendenteDesde),
-                  numerico: true,
-                },
-              ]}
-            />
+            {/* "Resolver selecionadas" → TL-134 (FL-15; Etapa 7). */}
+            <PendenciasDoPainel linhas={pendencias.linhas} hoje={hoje} />
           </Grupo>
 
           <Grupo

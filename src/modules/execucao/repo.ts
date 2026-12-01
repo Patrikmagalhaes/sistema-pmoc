@@ -1103,3 +1103,89 @@ export async function equipamentoExigeFotoNaVisita(
     LIMIT 1`);
   return r.length > 0;
 }
+
+// ---------------------------------------------------------------- resolução de pendências (TL-134; RN-091)
+
+export interface PendenciaParaResolver {
+  ocorrenciaId: string;
+  estado: OcorrenciaParaSync["estado"];
+  rowVersion: number;
+  pmocId: string;
+  /** `reference_month` (`YYYY-MM-DD`). */
+  mes: string;
+  natureza: "VERIFICACAO" | "MEDICAO";
+  /** Visita ativa em que a ocorrência está, se houver. */
+  visitaId: string | null;
+}
+
+/** Ocorrências a resolver, travadas até o fim da transação. */
+export async function pendenciasParaResolver(
+  tx: Tx,
+  ids: string[],
+): Promise<PendenciaParaResolver[]> {
+  const r = await tx.execute(sql`SELECT o.id AS "ocorrenciaId", o.status AS estado,
+      o.row_version AS "rowVersion", o.pmoc_id AS "pmocId",
+      to_char(o.reference_month, 'YYYY-MM-DD') AS mes, pa.nature AS natureza,
+      (SELECT vo.visit_id FROM visit_occurrence vo
+        WHERE vo.occurrence_id = o.id AND vo.removed_at IS NULL) AS "visitaId"
+    FROM occurrence o JOIN pmoc_activity pa ON pa.id = o.pmoc_activity_id
+    WHERE o.id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)::uuid)
+    FOR UPDATE OF o`);
+  return r as unknown as PendenciaParaResolver[];
+}
+
+/**
+ * `audit_log.reason` das próximas gravações desta transação (UF-10): cada item do lote pode ter o
+ * seu (AF-05: `set_config` com parâmetro, local à transação).
+ */
+export async function definirMotivo(tx: Tx, motivo: string | null): Promise<void> {
+  await tx.execute(sql`SELECT set_config('app.reason', ${motivo ?? ""}, true)`);
+}
+
+/**
+ * FL-15 passo 3: registro finalizado com `source = 'RESOLUCAO_PENDENCIA'`, sem visita e sem técnico
+ * executor (03 §2.7). O trigger da 0020 leva a ocorrência a `OK`/`NOK`; `pending_since` fica (HM-7).
+ * Rascunho que o técnico tinha gravado numa visita é substituído (CF-09 recusa o que chegar depois).
+ * `false` = já havia registro finalizado.
+ */
+export async function resolverComRegistro(
+  tx: Tx,
+  g: {
+    ocorrenciaId: string;
+    natureza: "VERIFICACAO" | "MEDICAO";
+    resultado: "OK" | "NOK";
+    valorMedido: number | null;
+    observacao: string | null;
+    executadoEm: string;
+    admId: string;
+  },
+): Promise<boolean> {
+  const r = await tx.execute(sql`INSERT INTO occurrence_record (occurrence_id, visit_id, result,
+      activity_nature, measured_value, requires_corrective, observation, executed_on, source,
+      finalized_at, finalized_by_user_id, created_by_user_id, updated_by_user_id)
+    VALUES (${g.ocorrenciaId}, NULL, ${g.resultado}, ${g.natureza}, ${g.valorMedido}, false,
+      ${g.observacao}, ${g.executadoEm}::date, 'RESOLUCAO_PENDENCIA', now(), ${g.admId},
+      ${g.admId}, ${g.admId})
+    ON CONFLICT (occurrence_id) DO UPDATE SET visit_id = NULL, result = EXCLUDED.result,
+      measured_value = EXCLUDED.measured_value, requires_corrective = false,
+      observation = EXCLUDED.observation, executed_on = EXCLUDED.executed_on,
+      executed_by_user_id = NULL, source = 'RESOLUCAO_PENDENCIA', device_updated_at = NULL,
+      finalized_at = EXCLUDED.finalized_at, finalized_by_user_id = EXCLUDED.finalized_by_user_id,
+      updated_by_user_id = EXCLUDED.updated_by_user_id
+    WHERE occurrence_record.finalized_at IS NULL
+    RETURNING id`);
+  return r.length > 0;
+}
+
+/** RN-091 "cancelar": `PENDENTE` → `NAO_PREVISTA` (`PENDENCIA_CANCELADA`, AF-02); a ficha mostra Ø. */
+export async function cancelarPendencia(
+  tx: Tx,
+  g: { ocorrenciaId: string; rowVersion: number; admId: string },
+): Promise<boolean> {
+  const r = await tx.execute(sql`UPDATE occurrence SET status = 'NAO_PREVISTA',
+      unscheduled_reason = 'PENDENCIA_CANCELADA', unscheduled_at = now(),
+      updated_by_user_id = ${g.admId}
+    WHERE id = ${g.ocorrenciaId} AND row_version = ${g.rowVersion} AND status = 'PENDENTE'
+    RETURNING id`);
+  return r.length > 0;
+}

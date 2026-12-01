@@ -258,3 +258,29 @@ export const confirmarFotoDoAdmSchema = z
 export const excluirFotoDoAdmSchema = z
   .object({ fotoId: z.uuid(), motivo: texto.nullish() })
   .strict();
+
+// ---------------------------------------------------------------- resolução de pendências (TL-134)
+
+/**
+ * TL-134 "Confirmar" (FL-15; RN-091): uma escolha por ocorrência, com a versão lida (UF-07; E-15.4).
+ * O que cada escolha exige é conferido no serviço (`errosDaResolucao`, `@/lib/pendencias`).
+ */
+export const resolverPendenciasSchema = z
+  .object({
+    itens: z
+      .array(
+        z
+          .object({
+            ocorrenciaId: z.uuid(),
+            rowVersion: z.number().int().positive(),
+            acao: z.enum(["OK", "NOK", "DISPENSAR", "CANCELAR"]),
+            dataDeExecucao: z.string().max(10).nullish(),
+            valorMedido: z.number().nullish(),
+            observacao: texto.nullish(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(200),
+  })
+  .strict();

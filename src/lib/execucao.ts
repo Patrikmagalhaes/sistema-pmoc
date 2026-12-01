@@ -168,3 +168,26 @@ export function problemaNaFoto(f: {
   if (f.jaNoEquipamento >= FOTO.porEquipamento) return "LIMITE";
   return null;
 }
+
+/** Problema na data de execução informada pelo ADM (TL-132, TL-134). */
+export type ProblemaNaDataDeExecucao = "INVALIDA" | "FUTURA";
+
+/** Mensagens do campo "Data de execução" (E-13.4; a de data inválida é da UI). */
+export const MENSAGEM_DATA_DE_EXECUCAO: Record<ProblemaNaDataDeExecucao, string> = {
+  INVALIDA: "Informe a data de execução.",
+  FUTURA: "Data de execução não pode ser futura.",
+};
+
+const DATA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** E-13.4 (RN-031: data real): `YYYY-MM-DD` válida e não depois de hoje em São Paulo. */
+export function problemaNaDataDeExecucao(
+  data: string | null | undefined,
+  hoje: string,
+): ProblemaNaDataDeExecucao | null {
+  const m = data ? DATA_ISO.exec(data) : null;
+  if (!m || !data) return "INVALIDA";
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (d.toISOString().slice(0, 10) !== data) return "INVALIDA";
+  return data > hoje ? "FUTURA" : null;
+}

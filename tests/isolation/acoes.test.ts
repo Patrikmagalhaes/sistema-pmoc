@@ -62,7 +62,16 @@ import {
   listarEquipamentosDoLocal,
   obterEquipamento,
 } from "../../src/modules/equipamentos";
-import { resolverRevisaoDaSincronizacao } from "../../src/modules/execucao";
+import {
+  confirmarFotoDoAdm,
+  excluirFotoDoAdm,
+  finalizarLancamento,
+  obterLancamento,
+  prepararFotoDoAdm,
+  resolverPendencias,
+  resolverRevisaoDaSincronizacao,
+  salvarLancamento,
+} from "../../src/modules/execucao";
 import {
   alterarPeriodicidade,
   criarPmoc,
@@ -214,6 +223,53 @@ const ACTIONS: Record<string, Caso> = {
   // Painel de pendências (TL-100, blocos de sincronização; AF-03)
   "adm#resolverRevisaoAction": soAdm((c) =>
     resolverRevisaoDaSincronizacao(c, { id: S.visitBId, rowVersion: 1, nota: null }, d),
+  ),
+  "adm#resolverPendenciasAction": soAdm((c) =>
+    resolverPendencias(
+      c,
+      { itens: [{ ocorrenciaId: S.visitBId, rowVersion: 1, acao: "CANCELAR" }] },
+      d,
+    ),
+  ),
+  // Lançamento manual e correção (TL-132; Etapa 7)
+  "adm/visitas/[id]/lancamento#salvarLancamentoAction": soAdm((c) =>
+    salvarLancamento(c, { visitaId: S.visitBId, registros: [], observacoes: [] }, d),
+  ),
+  "adm/visitas/[id]/lancamento#finalizarLancamentoAction": soAdm((c) =>
+    finalizarLancamento(
+      c,
+      {
+        visitaId: S.visitBId,
+        registros: [],
+        observacoes: [],
+        dataDeExecucao: "2026-11-01",
+        executorId: S.technicianUserId,
+      },
+      d,
+    ),
+  ),
+  "adm/visitas/[id]/lancamento#prepararFotoAction": soAdm((c) =>
+    prepararFotoDoAdm(
+      c,
+      {
+        visitaId: S.visitBId,
+        equipamentoId: S.equipmentBId,
+        tipo: "image/jpeg",
+        tamanho: 10,
+        sha256: "0".repeat(64),
+      },
+      d,
+    ),
+  ),
+  "adm/visitas/[id]/lancamento#confirmarFotoAction": soAdm((c) =>
+    confirmarFotoDoAdm(
+      c,
+      { visitaId: S.visitBId, equipamentoId: S.equipmentBId, comprovante: "x" },
+      d,
+    ),
+  ),
+  "adm/visitas/[id]/lancamento#excluirFotoAction": soAdm((c) =>
+    excluirFotoDoAdm(c, { fotoId: S.visitBId }, d),
   ),
   // Biblioteca (TL-104, TL-105)
   "adm/tipos#criarTipoAction": soAdm((c) => criarTipo(c, nada, d)),
@@ -481,6 +537,7 @@ describe("CLIENTE A pedindo dado do B recebe null, que a tela devolve como 404 (
     ["equipamento", () => obterEquipamento(a(), S.equipmentBId, d)],
     ["PMOC", () => obterPmoc(a(), S.pmocBId, d)],
     ["visita", () => obterVisita(a(), S.visitBId, d)],
+    ["lançamento da visita (TL-132)", () => obterLancamento(a(), S.visitBId, d)],
   ])("%s", async (_o, ler) => {
     expect(await ler()).toBeNull();
   });

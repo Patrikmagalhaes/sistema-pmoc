@@ -150,6 +150,14 @@ export interface PendenciaNoPainel {
   pendenteDesde: string;
   /** Visita ativa em que ela está (TL-131 "Incluir pendências" / lançamento), se houver. */
   visitaId: string | null;
+  /** TL-134 (Etapa 7): versão lida (E-15.4), lote (E-15.3), natureza e unidade (E-15.2). */
+  rowVersion: number;
+  pmocId: string;
+  natureza: "VERIFICACAO" | "MEDICAO";
+  unidade: string | null;
+  /** Estado e técnico da visita ativa (aviso E-15.5). */
+  visitaEstado: string | null;
+  tecnicoNome: string | null;
 }
 
 /**
@@ -176,7 +184,8 @@ export async function pendenciasDoPainel(
     JOIN equipment e ON e.id = o.equipment_id
     JOIN pmoc_activity a ON a.id = o.pmoc_activity_id
     LEFT JOIN visit_occurrence vo ON vo.occurrence_id = o.id AND vo.removed_at IS NULL
-    LEFT JOIN visit v ON v.id = vo.visit_id`;
+    LEFT JOIN visit v ON v.id = vo.visit_id
+    LEFT JOIN app_user t ON t.id = v.technician_user_id`;
   const total = (
     (await tx.execute(sql`SELECT count(*)::int AS n ${de} WHERE ${where}`))[0] as {
       n: number;
@@ -185,7 +194,9 @@ export async function pendenciasDoPainel(
   const linhas = (await tx.execute(sql`SELECT o.id AS "ocorrenciaId",
       coalesce(c.trade_name, c.legal_name) AS "clienteNome", s.id AS "localId", s.name AS "localNome",
       e.tag, a.title AS atividade, to_char(o.reference_month, 'YYYY-MM-DD') AS mes,
-      to_char(o.pending_since, 'YYYY-MM-DD') AS "pendenteDesde", v.id AS "visitaId"
+      to_char(o.pending_since, 'YYYY-MM-DD') AS "pendenteDesde", v.id AS "visitaId",
+      o.row_version AS "rowVersion", o.pmoc_id AS "pmocId", a.nature AS natureza,
+      a.unit AS unidade, v.status AS "visitaEstado", t.name AS "tecnicoNome"
     ${de} WHERE ${where}
     ORDER BY o.pending_since, o.reference_month, lower(s.name), e.tag, a.display_order
     LIMIT ${limite}`)) as unknown as PendenciaNoPainel[];

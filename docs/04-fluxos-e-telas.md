@@ -1408,6 +1408,14 @@ Por equipamento (blocos recolhíveis) – mesmos campos de TL-203:
 | Faltantes | Contador "Faltam {n} itens" com link para o primeiro (RN-085). |
 | Técnico em andamento | Aviso E-13.3. |
 
+**Implementação (Etapa 7, 01/12/2026):**
+- Entrada: TL-131 mostra "Lançar manualmente" (visita `A_AGENDAR`, `AGENDADA` ou `EM_ANDAMENTO`) ou "Corrigir registros" (`REGISTRADA`); a faixa "Visita atrasada" tem o atalho "Lançar manualmente". Visita `CANCELADA`: sem botão e a rota responde 404 (E-13.1).
+- "Salvar rascunho" grava só os registros e as observações que mudaram; data de execução e técnico executor só valem ao finalizar. Cada item vai com a versão lida: se o técnico enviou algo do mesmo item depois, a gravação é recusada com o aviso UF-07 (DFT-08: o envio do técnico prevalece).
+- "Finalizar visita" fica desabilitado com o motivo ("Informe a data de execução.", "Escolha o técnico executor.", "Faltam {n} itens.") e pede confirmação (UF-09). Depois de finalizar, a tela volta ao TL-131; "Ir para o relatório" (FL-13 passo 6) entra com o TL-133 na Etapa 8.
+- "Salvar correção": os registros finalizados da visita, com as validações de RN-082, RN-083 e RN-193 por campo; se data de execução ou técnico executor mudam, valem para a visita e para os registros dela. Motivo opcional (UF-10) em `audit_log.reason`. Na correção, a última foto de equipamento com atividade que exige foto não pode ser excluída ("Esta visita exige ao menos uma foto deste equipamento.").
+- Fotos: a imagem escolhida no computador é convertida no navegador como no app (JPEG 1600 px, AF-17), enviada direto ao armazenamento e confirmada no servidor; legenda opcional; exclusão lógica com motivo opcional (vai em `photo.deletion_reason`). O ADM vê as fotos por `/api/arquivos/{id}` (permissão `visita.gerenciar`).
+- Técnico executor: `Select` com todos os `TECNICO`, ativos primeiro e inativos marcados "(inativo)" (DFT-12), como o agendamento usa para técnico.
+
 #### TL-133 – Relatório da visita (ADM)
 - **Objetivo:** gerar, enviar, retirar, corrigir (RF-24, RF-29). **Fluxos:** FL-12, FL-14.
 - Cabeçalho: visita (local, data de execução, técnico executor), estado do relatório, versão atual, elaborador (`author_user_id`).
@@ -1447,6 +1455,14 @@ Lista das ocorrências selecionadas (TAG, atividade, mês previsto, natureza) e,
 | Cancelar | Fecha sem gravar |
 
 Estados: Carregando = botão "Gravando…". Erro = E-15.4 e erros de campo. Vazio = não abre sem seleção. Aviso fixo E-15.6.
+
+**Implementação (Etapa 7, 01/12/2026):**
+- Seleção no TL-100: caixa "Selecionar" por linha do grupo "Ocorrências pendentes"; com 1 ou mais marcadas aparece a barra "{n} selecionadas" com "Resolver selecionadas" e "Limpar seleção". Tocar a linha continua abrindo a visita (FL-20).
+- "Mesma visita/mês" (lote [A VALIDAR], RN-091): todas na mesma visita ativa ou, sem visita, no mesmo PMOC e mês previsto. Fora disso o botão fica desabilitado com "Selecione ocorrências da mesma visita ou do mesmo mês." (E-15.3); o servidor confere de novo.
+- Uma escolha por ocorrência (doc 08 TL-134) e, com mais de uma, o bloco "Aplicar a todas" (resultado, data e observação; o valor de medição é sempre individual, E-15.2).
+- `NOK` e "Dispensar" gravam `executed_on` = data da resolução em São Paulo (o CHECK de 03 §2.7 exige data no registro finalizado e a regra só pede data no `OK`).
+- "Cancelar pendência": a observação, se houver, vai para `audit_log.reason` da mudança da ocorrência.
+- Ocorrência pendente com rascunho do técnico numa visita (E-15.5, resolver pelo painel permitido como em DFT-08): o rascunho é substituído pelo registro da resolução (`visit_id` vazio); o que o aparelho enviar depois fica "não aplicado" (CF-09).
 
 ---
 
@@ -1917,7 +1933,7 @@ Dois grupos novos no painel de pendências (decisão D7.9; RF-28 item 8; AF-03),
 
 **Implementação (Etapa 6, 01/12/2026):**
 - Os dois grupos vêm depois dos demais grupos do TL-100 e contam para "Nenhuma pendência. Tudo em dia.". Só o ADM os vê (permissão `pendencia.resolver`).
-- **Sincronização para revisar:** a coluna "Visita" mostra a data agendada (ou "Mês {MM/AAAA}" sem data); "Motivo" traz o motivo legível com a operação abaixo (rótulos (UI) em `src/lib/painel.ts`). Tocar a linha abre o TL-131; o lançamento (TL-132) é da Etapa 7. Filtros do RN-117: cliente e local da visita, técnico que enviou e o dia (em São Paulo) em que o item chegou. "Marcar como resolvido" abre o diálogo "Marcar como resolvido?" ("O item sai do painel. Nada do que veio do aparelho é aplicado agora: se precisar, lance o dado pela visita.") com "Observação" opcional, que vira `resolution_note`. Grava `RESOLVIDO`, quem e quando, e fica no `audit_log`. Item já resolvido ou versão antiga: "Este item foi alterado por outra pessoa. Recarregue a página." (UF-07).
+- **Sincronização para revisar:** a coluna "Visita" mostra a data agendada (ou "Mês {MM/AAAA}" sem data); "Motivo" traz o motivo legível com a operação abaixo (rótulos (UI) em `src/lib/painel.ts`). Tocar a linha abre o TL-131, que leva ao lançamento ou à correção (TL-132, Etapa 7). Filtros do RN-117: cliente e local da visita, técnico que enviou e o dia (em São Paulo) em que o item chegou. "Marcar como resolvido" abre o diálogo "Marcar como resolvido?" ("O item sai do painel. Nada do que veio do aparelho é aplicado agora: se precisar, lance o dado pela visita.") com "Observação" opcional, que vira `resolution_note`. Grava `RESOLVIDO`, quem e quando, e fica no `audit_log`. Item já resolvido ou versão antiga: "Este item foi alterado por outra pessoa. Recarregue a página." (UF-07).
 - **Técnicos com envio pendente há mais de 24 h:** sem link (o contato é fora do sistema), com a nota "Fale com o técnico: os dados estão salvos no aparelho e só chegam quando ele abrir o app com internet." (UI). Do aparelho só o filtro de técnico se aplica: ele não tem cliente, local nem data. As 24 h [A VALIDAR] ficam em `SINCRONIZACAO.envioPendenteHoras`.
 
 #### TL-140 – Pedidos de titular (ADM)

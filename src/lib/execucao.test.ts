@@ -7,6 +7,7 @@ import {
   faltantesDoRegistro,
   MENSAGEM_FALTANTE,
   MENSAGEM_FOTO,
+  problemaNaDataDeExecucao,
   problemaNaFoto,
   problemaNoRascunho,
   type RegistroLocal,
@@ -158,5 +159,25 @@ describe("RN-185 / AF-17: fotos", () => {
   it("mensagens E-11.11 e RN-185", () => {
     expect(MENSAGEM_FOTO.LIMITE).toBe("Limite de 10 fotos por equipamento.");
     expect(MENSAGEM_FOTO.FORMATO).toBe("Formato de foto não aceito. Use a câmera pelo app.");
+  });
+});
+
+describe("problemaNaDataDeExecucao (E-13.4; RN-031)", () => {
+  const hoje = "2026-12-01";
+
+  it("hoje e datas passadas valem", () => {
+    expect(problemaNaDataDeExecucao("2026-12-01", hoje)).toBeNull();
+    expect(problemaNaDataDeExecucao("2026-11-20", hoje)).toBeNull();
+  });
+
+  it("data futura é recusada", () => {
+    expect(problemaNaDataDeExecucao("2026-12-02", hoje)).toBe("FUTURA");
+  });
+
+  it("vazia ou inexistente é inválida", () => {
+    expect(problemaNaDataDeExecucao(null, hoje)).toBe("INVALIDA");
+    expect(problemaNaDataDeExecucao("", hoje)).toBe("INVALIDA");
+    expect(problemaNaDataDeExecucao("2026-02-30", hoje)).toBe("INVALIDA");
+    expect(problemaNaDataDeExecucao("01/12/2026", hoje)).toBe("INVALIDA");
   });
 });

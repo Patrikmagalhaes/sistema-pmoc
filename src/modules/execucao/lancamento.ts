@@ -5,8 +5,10 @@ import {
   FOTO,
   faltantesDaVisita,
   faltantesDoRegistro,
+  MENSAGEM_DATA_DE_EXECUCAO,
   MENSAGEM_FOTO,
   mensagemDoCampo,
+  problemaNaDataDeExecucao,
   problemaNaFoto,
   problemaNoRascunho,
   type RegistroLocal,
@@ -23,12 +25,7 @@ import { can } from "@/modules/autorizacao";
 import { criarRascunhoNaTransacao } from "@/modules/relatorios";
 import type { RequestContext } from "@/server/context";
 import type { Database, Tx } from "@/server/db";
-import {
-  MENSAGEM_DATA_DE_EXECUCAO,
-  type ModoDoLancamento,
-  modoDoLancamento,
-  problemaNaDataDeExecucao,
-} from "./domain/lancamento";
+import { type ModoDoLancamento, modoDoLancamento } from "./domain/lancamento";
 import * as repo from "./repo";
 import {
   confirmarFotoDoAdmSchema,

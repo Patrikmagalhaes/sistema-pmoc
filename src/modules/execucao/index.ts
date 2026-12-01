@@ -4,12 +4,7 @@
  * aparelho (faltantes, fotos) ficam em `@/lib/execucao`.
  */
 export { janelaDeDatas, SINCRONIZACAO } from "./domain/janela";
-export {
-  MENSAGEM_DATA_DE_EXECUCAO,
-  type ModoDoLancamento,
-  modoDoLancamento,
-  problemaNaDataDeExecucao,
-} from "./domain/lancamento";
+export { type ModoDoLancamento, modoDoLancamento } from "./domain/lancamento";
 export {
   type AgendaDaVisita,
   type Decisao,
@@ -32,6 +27,7 @@ export {
   prepararFotoDoAdm,
   salvarLancamento,
 } from "./lancamento";
+export { resolverPendencias } from "./pendencias";
 export type {
   AparelhoComEnvioPendente,
   RevisaoAberta,
