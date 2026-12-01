@@ -228,9 +228,11 @@ export async function confirmarEnvioAutorizadoNaTransacao(
  * - `PMOC_PDF`: ADM e o próprio cliente (RN-163); o técnico não vê o PMOC (RN-166). Só existe para PMOC
  *   emitido (RN-009), então RN-147 já vale.
  */
-const LEITURA: Readonly<Record<string, "empresa.gerenciar" | "pmoc.ler">> = {
+const LEITURA: Readonly<Record<string, "empresa.gerenciar" | "pmoc.ler" | "visita.gerenciar">> = {
   LOGO_EMPRESA: "empresa.gerenciar",
   PMOC_PDF: "pmoc.ler",
+  /** Etapa 7: o ADM vê as fotos no TL-132; o cliente, no relatório (Etapa 8/9). */
+  FOTO: "visita.gerenciar",
 };
 
 /**

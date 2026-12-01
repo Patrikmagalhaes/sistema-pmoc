@@ -475,11 +475,17 @@ export async function gravarObservacao(
   return r[0] as { id: string; rowVersion: number };
 }
 
-/** TL-203 "Excluir foto": exclusão lógica (`photo` [L]). */
-export async function excluirFoto(tx: Tx, fotoId: string, tecnicoId: string): Promise<void> {
-  await tx.execute(sql`UPDATE photo SET deleted_at = now(), deleted_by_user_id = ${tecnicoId},
-      updated_by_user_id = ${tecnicoId}, deletion_reason = 'Excluída pelo técnico no app.'
-    WHERE id = ${fotoId} AND deleted_at IS NULL`);
+/** TL-203 e TL-132 "Excluir foto": exclusão lógica (`photo` [L]). */
+export async function excluirFoto(
+  tx: Tx,
+  fotoId: string,
+  userId: string,
+  motivo = "Excluída pelo técnico no app.",
+): Promise<boolean> {
+  const r = await tx.execute(sql`UPDATE photo SET deleted_at = now(),
+      deleted_by_user_id = ${userId}, updated_by_user_id = ${userId}, deletion_reason = ${motivo}
+    WHERE id = ${fotoId} AND deleted_at IS NULL RETURNING id`);
+  return r.length > 0;
 }
 
 /** 02 §11.2 (AF-03): o que o ADM confere no painel; nada é descartado em silêncio. */
@@ -699,13 +705,15 @@ export async function registrarVisita(
 export async function finalizarRegistros(
   tx: Tx,
   ocorrenciaIds: string[],
-  tecnicoId: string,
+  finalizadoPor: string,
   dataDeExecucao: string,
+  /** Técnico executor: no app é quem finaliza; no painel, o ADM informa (FL-13 passo 2). */
+  executorId: string = finalizadoPor,
 ): Promise<void> {
   if (ocorrenciaIds.length === 0) return;
   await tx.execute(sql`UPDATE occurrence_record SET finalized_at = now(),
-      finalized_by_user_id = ${tecnicoId}, executed_by_user_id = ${tecnicoId},
-      executed_on = ${dataDeExecucao}::date, updated_by_user_id = ${tecnicoId}
+      finalized_by_user_id = ${finalizadoPor}, executed_by_user_id = ${executorId},
+      executed_on = ${dataDeExecucao}::date, updated_by_user_id = ${finalizadoPor}
     WHERE occurrence_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ocorrenciaIds)}::jsonb)::uuid)
       AND finalized_at IS NULL`);
 }
@@ -846,4 +854,252 @@ export async function aparelhosComEnvioPendente(
         : null,
     })),
   };
+}
+
+// ---------------------------------------------------------------- lançamento do ADM (TL-132; RF-29)
+
+export interface CabecalhoDoLancamento {
+  id: string;
+  rowVersion: number;
+  estado: VisitaParaSync["estado"];
+  clienteId: string;
+  clienteNome: string;
+  local: { id: string; codigo: string; nome: string };
+  /** `YYYY-MM-DD`, 1º dia do mês de referência. */
+  mesReferencia: string;
+  /** Técnico atribuído (agenda). */
+  tecnico: { id: string; nome: string } | null;
+  executorId: string | null;
+  /** `execution_date` (`YYYY-MM-DD`). */
+  dataDeExecucao: string | null;
+  canal: "APP_TECNICO" | "PAINEL_ADM" | null;
+  /** `visit_report.status` (HM-6). */
+  relatorio: "RASCUNHO" | "AGUARDANDO_ASSINATURA" | "ASSINADO_CLIENTE" | null;
+}
+
+/** Cabeçalho do TL-132. `null` = não existe ou excluída. */
+export async function cabecalhoDoLancamento(
+  tx: Tx,
+  visitaId: string,
+): Promise<CabecalhoDoLancamento | null> {
+  const r = await tx.execute(sql`SELECT v.id, v.row_version AS "rowVersion", v.status AS estado,
+      v.client_id AS "clienteId", coalesce(c.trade_name, c.legal_name) AS "clienteNome",
+      json_build_object('id', s.id, 'codigo', s.code, 'nome', s.name) AS local,
+      to_char(v.reference_month, 'YYYY-MM-DD') AS "mesReferencia",
+      CASE WHEN t.id IS NULL THEN NULL ELSE json_build_object('id', t.id, 'nome', t.name) END AS tecnico,
+      v.executed_by_user_id AS "executorId",
+      to_char(v.execution_date, 'YYYY-MM-DD') AS "dataDeExecucao",
+      v.finalization_channel AS canal, vr.status AS relatorio
+    FROM visit v
+    JOIN site s ON s.id = v.site_id
+    JOIN client c ON c.id = v.client_id
+    LEFT JOIN app_user t ON t.id = v.technician_user_id
+    LEFT JOIN visit_report vr ON vr.visit_id = v.id
+    WHERE v.id = ${visitaId} AND v.deleted_at IS NULL`);
+  return (r[0] as CabecalhoDoLancamento | undefined) ?? null;
+}
+
+export interface FotoDoLancamento {
+  id: string;
+  equipamentoId: string;
+  ocorrenciaId: string | null;
+  arquivoId: string;
+  legenda: string | null;
+  enviadaEm: string;
+  enviadaPor: string | null;
+}
+
+/** Fotos vivas da visita, com o arquivo para a miniatura (`/api/arquivos/:id`). */
+export async function fotosDoLancamento(tx: Tx, visitaId: string): Promise<FotoDoLancamento[]> {
+  const r = await tx.execute(sql`SELECT p.id, p.equipment_id AS "equipamentoId",
+      p.occurrence_id AS "ocorrenciaId", p.file_id AS "arquivoId", p.caption AS legenda,
+      p.created_at AS "enviadaEm", u.name AS "enviadaPor"
+    FROM photo p LEFT JOIN app_user u ON u.id = p.created_by_user_id
+    WHERE p.visit_id = ${visitaId} AND p.deleted_at IS NULL
+    ORDER BY p.created_at, p.id`);
+  return (r as unknown as FotoDoLancamento[]).map((f) => ({
+    ...f,
+    enviadaEm: new Date(f.enviadaEm).toISOString(),
+  }));
+}
+
+/** DFT-12: qualquer `TECNICO`, ativo ou inativo (a execução pode ser anterior à inativação). */
+export async function tecnicosParaExecutor(
+  tx: Tx,
+): Promise<{ id: string; nome: string; ativo: boolean }[]> {
+  return (await tx.execute(sql`SELECT id, name AS nome, status = 'ATIVO' AS ativo FROM app_user
+    WHERE role = 'TECNICO' ORDER BY status = 'ATIVO' DESC, lower(name), id`)) as unknown as {
+    id: string;
+    nome: string;
+    ativo: boolean;
+  }[];
+}
+
+export async function ehTecnico(tx: Tx, userId: string): Promise<boolean> {
+  const r = await tx.execute(sql`SELECT 1 FROM app_user WHERE id = ${userId} AND role = 'TECNICO'`);
+  return r.length > 0;
+}
+
+export interface RegistroDoAdm {
+  ocorrenciaId: string;
+  visitaId: string;
+  natureza: "VERIFICACAO" | "MEDICAO";
+  resultado: "OK" | "NOK" | null;
+  valorMedido: number | null;
+  requerCorretiva: boolean;
+  observacao: string | null;
+  admId: string;
+}
+
+/**
+ * Rascunho do ADM (RN-084, RN-090; `source = 'PAINEL_ADM'`). `versao = null`: cria, se ninguém criou
+ * antes; senão atualiza só se a versão ainda é a lida e o registro não foi finalizado. `false` =
+ * mudou desde a leitura (UF-07; DFT-08).
+ */
+export async function gravarRascunhoDoAdm(
+  tx: Tx,
+  g: RegistroDoAdm,
+  versao: number | null,
+): Promise<boolean> {
+  if (versao === null) {
+    const r = await tx.execute(sql`INSERT INTO occurrence_record (occurrence_id, visit_id, result,
+        activity_nature, measured_value, requires_corrective, observation, source,
+        created_by_user_id, updated_by_user_id)
+      VALUES (${g.ocorrenciaId}, ${g.visitaId}, ${g.resultado}, ${g.natureza}, ${g.valorMedido},
+        ${g.requerCorretiva}, ${g.observacao}, 'PAINEL_ADM', ${g.admId}, ${g.admId})
+      ON CONFLICT (occurrence_id) DO NOTHING RETURNING id`);
+    return r.length > 0;
+  }
+  const r = await tx.execute(sql`UPDATE occurrence_record SET visit_id = ${g.visitaId},
+      result = ${g.resultado}, measured_value = ${g.valorMedido},
+      requires_corrective = ${g.requerCorretiva}, observation = ${g.observacao},
+      source = 'PAINEL_ADM', device_updated_at = NULL, updated_by_user_id = ${g.admId}
+    WHERE occurrence_id = ${g.ocorrenciaId} AND row_version = ${versao} AND finalized_at IS NULL
+    RETURNING id`);
+  return r.length > 0;
+}
+
+/**
+ * Correção de registro finalizado desta visita (FL-13 "corrigir"; HM-6): o trigger da 0020 leva a
+ * ocorrência a `OK`/`NOK`; o valor anterior fica no `audit_log` (RN-092). `false` = mudou desde a
+ * leitura (UF-07).
+ */
+export async function corrigirRegistro(
+  tx: Tx,
+  g: RegistroDoAdm & { resultado: "OK" | "NOK" },
+  versao: number,
+): Promise<boolean> {
+  const r = await tx.execute(sql`UPDATE occurrence_record SET result = ${g.resultado},
+      measured_value = ${g.valorMedido}, requires_corrective = ${g.requerCorretiva},
+      observation = ${g.observacao}, updated_by_user_id = ${g.admId}
+    WHERE occurrence_id = ${g.ocorrenciaId} AND visit_id = ${g.visitaId}
+      AND row_version = ${versao} AND finalized_at IS NOT NULL
+    RETURNING id`);
+  return r.length > 0;
+}
+
+/** Registro da ocorrência, se houver: versão, se está finalizado e de que visita (TL-132). */
+export async function registroDaOcorrencia(
+  tx: Tx,
+  ocorrenciaId: string,
+): Promise<{ rowVersion: number; finalizado: boolean; visitaId: string | null } | null> {
+  const r = await tx.execute(sql`SELECT row_version AS "rowVersion",
+      finalized_at IS NOT NULL AS finalizado, visit_id AS "visitaId"
+    FROM occurrence_record WHERE occurrence_id = ${ocorrenciaId}`);
+  return (r[0] as { rowVersion: number; finalizado: boolean; visitaId: string | null }) ?? null;
+}
+
+/**
+ * Observação geral do equipamento gravada pelo ADM (`visit_equipment_note`). `versao = null`: cria,
+ * se não existe; senão só atualiza a versão lida. `false` = mudou desde a leitura (UF-07).
+ */
+export async function gravarObservacaoDoAdm(
+  tx: Tx,
+  g: { visitaId: string; equipamentoId: string; observacao: string; admId: string },
+  versao: number | null,
+): Promise<boolean> {
+  const r =
+    versao === null
+      ? await tx.execute(sql`INSERT INTO visit_equipment_note (visit_id, equipment_id, observation,
+          created_by_user_id, updated_by_user_id)
+        VALUES (${g.visitaId}, ${g.equipamentoId}, ${g.observacao}, ${g.admId}, ${g.admId})
+        ON CONFLICT (visit_id, equipment_id) DO NOTHING RETURNING id`)
+      : await tx.execute(sql`UPDATE visit_equipment_note SET observation = ${g.observacao},
+          device_updated_at = NULL, updated_by_user_id = ${g.admId}
+        WHERE visit_id = ${g.visitaId} AND equipment_id = ${g.equipamentoId}
+          AND row_version = ${versao}
+        RETURNING id`);
+  return r.length > 0;
+}
+
+/**
+ * RN-090 (FL-13 passo 5): visita → `REGISTRADA` pelo painel, a partir de `A_AGENDAR`, `AGENDADA` ou
+ * `EM_ANDAMENTO` (02 §7.5). `null` = o estado mudou (outra transação registrou ou cancelou).
+ */
+export async function registrarVisitaPeloPainel(
+  tx: Tx,
+  g: { visitaId: string; admId: string; executorId: string; dataDeExecucao: string },
+): Promise<{ rowVersion: number } | null> {
+  const r = await tx.execute(sql`UPDATE visit SET status = 'REGISTRADA', finished_at = now(),
+      finalized_by_user_id = ${g.admId}, finalization_channel = 'PAINEL_ADM',
+      executed_by_user_id = ${g.executorId}, execution_date = ${g.dataDeExecucao}::date,
+      updated_by_user_id = ${g.admId}
+    WHERE id = ${g.visitaId} AND status IN ('A_AGENDAR', 'AGENDADA', 'EM_ANDAMENTO')
+    RETURNING row_version AS "rowVersion"`);
+  return (r[0] as { rowVersion: number } | undefined) ?? null;
+}
+
+/**
+ * Correção da data de execução e do técnico executor de visita `REGISTRADA` (RN-090; FL-13
+ * "corrigir"): na visita e nos registros finalizados dela (RN-031).
+ */
+export async function corrigirExecucao(
+  tx: Tx,
+  g: { visitaId: string; admId: string; executorId: string; dataDeExecucao: string },
+): Promise<void> {
+  await tx.execute(sql`UPDATE visit SET executed_by_user_id = ${g.executorId},
+      execution_date = ${g.dataDeExecucao}::date, updated_by_user_id = ${g.admId}
+    WHERE id = ${g.visitaId} AND status = 'REGISTRADA'
+      AND (executed_by_user_id IS DISTINCT FROM ${g.executorId}
+        OR execution_date IS DISTINCT FROM ${g.dataDeExecucao}::date)`);
+  await tx.execute(sql`UPDATE occurrence_record SET executed_by_user_id = ${g.executorId},
+      executed_on = ${g.dataDeExecucao}::date, updated_by_user_id = ${g.admId}
+    WHERE visit_id = ${g.visitaId} AND finalized_at IS NOT NULL
+      AND (executed_by_user_id IS DISTINCT FROM ${g.executorId}
+        OR executed_on IS DISTINCT FROM ${g.dataDeExecucao}::date)`);
+}
+
+/** Foto viva e a visita dela, travada (TL-132 "Excluir foto"). */
+export async function fotoDoAdm(
+  tx: Tx,
+  fotoId: string,
+): Promise<{ visitaId: string; equipamentoId: string; estado: VisitaParaSync["estado"] } | null> {
+  const r = await tx.execute(sql`SELECT p.visit_id AS "visitaId", p.equipment_id AS "equipamentoId",
+      v.status AS estado
+    FROM photo p JOIN visit v ON v.id = p.visit_id
+    WHERE p.id = ${fotoId} AND p.deleted_at IS NULL AND v.deleted_at IS NULL
+    FOR UPDATE OF p, v`);
+  return (
+    (r[0] as
+      | { visitaId: string; equipamentoId: string; estado: VisitaParaSync["estado"] }
+      | undefined) ?? null
+  );
+}
+
+/**
+ * RN-085/RN-185 na correção: o equipamento tem, nesta visita, registro finalizado de atividade que
+ * exige foto (a última foto dele não pode sair).
+ */
+export async function equipamentoExigeFotoNaVisita(
+  tx: Tx,
+  visitaId: string,
+  equipamentoId: string,
+): Promise<boolean> {
+  const r = await tx.execute(sql`SELECT 1 FROM occurrence_record r
+    JOIN occurrence o ON o.id = r.occurrence_id
+    JOIN pmoc_activity pa ON pa.id = o.pmoc_activity_id
+    WHERE r.visit_id = ${visitaId} AND r.finalized_at IS NOT NULL
+      AND o.equipment_id = ${equipamentoId} AND pa.requires_photo
+    LIMIT 1`);
+  return r.length > 0;
 }

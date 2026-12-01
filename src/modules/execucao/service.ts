@@ -89,6 +89,8 @@ export class ErroExecucao extends Error {
     mensagem: string,
     /** E-11.13: o que falta, para o TL-204 apontar cada item. */
     readonly faltantes?: FaltantesDaAtividade[],
+    /** UF-02: erro por campo do TL-132 (`dataDeExecucao`, `registros.{ocorrenciaId}.observacao`, ...). */
+    readonly campos?: Record<string, string>,
   ) {
     super(mensagem);
   }

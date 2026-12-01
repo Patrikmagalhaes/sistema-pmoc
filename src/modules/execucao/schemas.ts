@@ -182,3 +182,79 @@ export const resolverRevisaoSchema = z.object({
   rowVersion: z.number().int().positive(),
   nota: texto.nullish(),
 });
+
+// ---------------------------------------------------------------- lançamento do ADM (TL-132)
+
+/**
+ * Um registro do TL-132 que o ADM mudou na tela. `rowVersion` é a versão que a tela leu (`null` =
+ * ainda não havia registro): se o técnico enviou algo depois, a gravação é recusada (UF-07; DFT-08:
+ * no mesmo item, o envio do técnico prevalece sobre o rascunho do ADM).
+ */
+const registroDoAdm = z
+  .object({
+    ocorrenciaId: z.uuid(),
+    rowVersion: z.number().int().positive().nullable(),
+    resultado: z.enum(["OK", "NOK"]).nullable(),
+    valorMedido: z.number().nullable(),
+    requerCorretiva: z.boolean(),
+    observacao: texto.nullable(),
+  })
+  .strict();
+
+/** Observação geral do equipamento na visita (`visit_equipment_note`), como o TL-203. */
+const observacaoDoAdm = z
+  .object({
+    equipamentoId: z.uuid(),
+    rowVersion: z.number().int().positive().nullable(),
+    observacao: texto,
+  })
+  .strict();
+
+/**
+ * TL-132 "Salvar rascunho" (visita não registrada) e "Salvar correção" (visita `REGISTRADA`): só o
+ * que mudou. Na correção, data de execução e técnico executor também podem mudar; o motivo é
+ * opcional (UF-10) e vai para `audit_log.reason`.
+ */
+export const salvarLancamentoSchema = z
+  .object({
+    visitaId: z.uuid(),
+    registros: z.array(registroDoAdm).max(2000),
+    observacoes: z.array(observacaoDoAdm).max(1000),
+    dataDeExecucao: z.string().max(10).nullish(),
+    executorId: z.uuid().nullish(),
+    motivo: texto.nullish(),
+  })
+  .strict();
+export type SalvarLancamentoInput = z.infer<typeof salvarLancamentoSchema>;
+
+/** TL-132 "Finalizar visita" (FL-13 passos 4 e 5): grava o que mudou e finaliza. */
+export const finalizarLancamentoSchema = salvarLancamentoSchema
+  .extend({ dataDeExecucao: z.string().max(10), executorId: z.uuid() })
+  .strict();
+export type FinalizarLancamentoInput = z.infer<typeof finalizarLancamentoSchema>;
+
+/** TL-132 "Fotos": preparo do envio direto ao armazenamento (SEG-50), como o app (RN-185). */
+export const prepararFotoDoAdmSchema = z
+  .object({
+    visitaId: z.uuid(),
+    equipamentoId: z.uuid(),
+    tipo: z.string().max(100),
+    tamanho: z.number().int().positive(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  })
+  .strict();
+
+/** Confirmação do envio: cria `stored_file` e `photo` (03 §2.8). */
+export const confirmarFotoDoAdmSchema = z
+  .object({
+    visitaId: z.uuid(),
+    equipamentoId: z.uuid(),
+    comprovante: z.string().min(1).max(4000),
+    legenda: z.string().max(LEGENDA_MAX).nullish(),
+  })
+  .strict();
+
+/** Exclusão lógica da foto (`photo` [L]); motivo opcional (UF-10). */
+export const excluirFotoDoAdmSchema = z
+  .object({ fotoId: z.uuid(), motivo: texto.nullish() })
+  .strict();
