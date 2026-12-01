@@ -62,6 +62,7 @@ import {
   listarEquipamentosDoLocal,
   obterEquipamento,
 } from "../../src/modules/equipamentos";
+import { resolverRevisaoDaSincronizacao } from "../../src/modules/execucao";
 import {
   alterarPeriodicidade,
   criarPmoc,
@@ -209,6 +210,10 @@ const ACTIONS: Record<string, Caso> = {
   ),
   "adm/visitas#criarVisitaAvulsaAction": soAdm((c) =>
     criarVisitaAvulsa(c, { localId: S.siteBId, indice: 1, ocorrencias: [S.visitBId] }, d),
+  ),
+  // Painel de pendências (TL-100, blocos de sincronização; AF-03)
+  "adm#resolverRevisaoAction": soAdm((c) =>
+    resolverRevisaoDaSincronizacao(c, { id: S.visitBId, rowVersion: 1, nota: null }, d),
   ),
   // Biblioteca (TL-104, TL-105)
   "adm/tipos#criarTipoAction": soAdm((c) => criarTipo(c, nada, d)),

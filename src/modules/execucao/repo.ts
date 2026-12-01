@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "drizzle-orm";
+import type { FiltrosDoPainel } from "@/lib/painel";
 import type { Tx } from "@/server/db";
 import type { MotivoDeRevisao } from "./domain/resolveConflict";
 
@@ -707,4 +708,142 @@ export async function finalizarRegistros(
       executed_on = ${dataDeExecucao}::date, updated_by_user_id = ${tecnicoId}
     WHERE occurrence_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ocorrenciaIds)}::jsonb)::uuid)
       AND finalized_at IS NULL`);
+}
+
+// ---------------------------------------------------------------- painel do ADM (TL-100; AF-03)
+
+export interface RevisaoAberta {
+  id: string;
+  rowVersion: number;
+  visitaId: string;
+  tecnicoNome: string;
+  localNome: string;
+  clienteNome: string;
+  /** `visit.scheduled_date` (`YYYY-MM-DD`) ou `null` se não agendada. */
+  visitaData: string | null;
+  /** `visit.reference_month` (`YYYY-MM-DD`). */
+  visitaReferencia: string;
+  operacao: string;
+  motivo: MotivoDeRevisao;
+  aplicado: boolean;
+  /** `created_at`, ISO. */
+  recebidoEm: string;
+}
+
+/**
+ * TL-100 "Sincronização para revisar" (02 §11.2): `sync_review_item` `ABERTO`, do mais antigo para
+ * o mais novo. Filtros do RN-117: cliente e local da visita, técnico que enviou e dia (em São Paulo)
+ * em que chegou.
+ */
+export async function revisoesAbertas(
+  tx: Tx,
+  f: FiltrosDoPainel,
+  limite: number,
+): Promise<{ total: number; linhas: RevisaoAberta[] }> {
+  const recebido = sql`(r.created_at AT TIME ZONE 'America/Sao_Paulo')::date`;
+  const conds = [sql`r.status = 'ABERTO'`];
+  if (f.clienteId) conds.push(sql`v.client_id = ${f.clienteId}`);
+  if (f.localId) conds.push(sql`v.site_id = ${f.localId}`);
+  if (f.tecnicoId) conds.push(sql`r.user_id = ${f.tecnicoId}`);
+  if (f.de) conds.push(sql`${recebido} >= ${f.de}::date`);
+  if (f.ate) conds.push(sql`${recebido} <= ${f.ate}::date`);
+  const where = sql.join(conds, sql` AND `);
+  const total = (
+    (
+      await tx.execute(sql`SELECT count(*)::int AS n
+      FROM sync_review_item r JOIN visit v ON v.id = r.visit_id WHERE ${where}`)
+    )[0] as {
+      n: number;
+    }
+  ).n;
+  const linhas = (await tx.execute(sql`SELECT r.id, r.row_version AS "rowVersion",
+      r.visit_id AS "visitaId", u.name AS "tecnicoNome", s.name AS "localNome",
+      coalesce(c.trade_name, c.legal_name) AS "clienteNome",
+      to_char(v.scheduled_date, 'YYYY-MM-DD') AS "visitaData",
+      to_char(v.reference_month, 'YYYY-MM-DD') AS "visitaReferencia",
+      r.operation AS operacao, r.reason AS motivo, r.applied AS aplicado,
+      r.created_at AS "recebidoEm"
+    FROM sync_review_item r
+    JOIN visit v ON v.id = r.visit_id
+    JOIN site s ON s.id = v.site_id
+    JOIN client c ON c.id = v.client_id
+    JOIN app_user u ON u.id = r.user_id
+    WHERE ${where}
+    ORDER BY r.created_at, r.id
+    LIMIT ${limite}`)) as unknown as RevisaoAberta[];
+  return {
+    total,
+    linhas: linhas.map((l) => ({ ...l, recebidoEm: new Date(l.recebidoEm).toISOString() })),
+  };
+}
+
+/**
+ * "Marcar como resolvido" (03 §2.11): só o item ainda `ABERTO` e na versão vista (UF-07). Nada é
+ * reaplicado: o ADM lança pelo painel, se quiser. `false` = não mudou (outro resolveu, versão velha).
+ */
+export async function resolverRevisao(
+  tx: Tx,
+  r: { id: string; rowVersion: number; nota: string | null },
+  admId: string,
+): Promise<boolean> {
+  const x = await tx.execute(sql`UPDATE sync_review_item SET status = 'RESOLVIDO',
+      resolved_at = now(), resolved_by_user_id = ${admId}, resolution_note = ${r.nota},
+      updated_by_user_id = ${admId}
+    WHERE id = ${r.id} AND row_version = ${r.rowVersion} AND status = 'ABERTO'
+    RETURNING id`);
+  return x.length > 0;
+}
+
+export async function revisaoExiste(tx: Tx, id: string): Promise<boolean> {
+  return (await tx.execute(sql`SELECT 1 FROM sync_review_item WHERE id = ${id}`)).length > 0;
+}
+
+export interface AparelhoComEnvioPendente {
+  id: string;
+  tecnicoNome: string;
+  /** `device.label` (ex.: "iPhone · Safari"). */
+  aparelho: string | null;
+  pendentes: number;
+  /** `oldest_pending_at`, ISO (hora do aparelho). */
+  pendenteDesde: string;
+  /** `last_sync_at`, ISO. */
+  ultimaSincronizacao: string | null;
+}
+
+/**
+ * TL-100 "Técnicos com envio pendente há mais de 24 h" (decisão C3): `device.oldest_pending_at`
+ * antes de `limite`. Do aparelho só o técnico se aplica como filtro (RN-117): não tem cliente nem
+ * local.
+ */
+export async function aparelhosComEnvioPendente(
+  tx: Tx,
+  tecnicoId: string | null,
+  antesDe: Date,
+  limite: number,
+): Promise<{ total: number; linhas: AparelhoComEnvioPendente[] }> {
+  const conds = [sql`d.oldest_pending_at < ${antesDe.toISOString()}::timestamptz`];
+  if (tecnicoId) conds.push(sql`d.user_id = ${tecnicoId}`);
+  const where = sql.join(conds, sql` AND `);
+  const total = (
+    (await tx.execute(sql`SELECT count(*)::int AS n FROM device d WHERE ${where}`))[0] as {
+      n: number;
+    }
+  ).n;
+  const linhas = (await tx.execute(sql`SELECT d.id, u.name AS "tecnicoNome", d.label AS aparelho,
+      d.pending_operations AS pendentes, d.oldest_pending_at AS "pendenteDesde",
+      d.last_sync_at AS "ultimaSincronizacao"
+    FROM device d JOIN app_user u ON u.id = d.user_id
+    WHERE ${where}
+    ORDER BY d.oldest_pending_at, d.id
+    LIMIT ${limite}`)) as unknown as AparelhoComEnvioPendente[];
+  return {
+    total,
+    linhas: linhas.map((l) => ({
+      ...l,
+      pendenteDesde: new Date(l.pendenteDesde).toISOString(),
+      ultimaSincronizacao: l.ultimaSincronizacao
+        ? new Date(l.ultimaSincronizacao).toISOString()
+        : null,
+    })),
+  };
 }

@@ -14,7 +14,12 @@ export {
   type OperacaoDeSync,
   resolverConflito,
 } from "./domain/resolveConflict";
-export type { VisitaDoAparelho, VisitaFinalizadaDoTecnico } from "./repo";
+export type {
+  AparelhoComEnvioPendente,
+  RevisaoAberta,
+  VisitaDoAparelho,
+  VisitaFinalizadaDoTecnico,
+} from "./repo";
 export {
   finalizarSchema,
   fotoSchema,
@@ -37,12 +42,15 @@ export {
   FINALIZADAS_POR_PAGINA,
   type FinalizadasDoTecnico,
   finalizarVisita,
+  listarAparelhosComEnvioPendente,
   listarFinalizadas,
+  listarRevisoesDaSincronizacao,
   MENSAGEM_FALTANTES,
   MENSAGEM_SYNC,
   type PreparoDeFoto,
   prepararFoto,
   type ResultadoDaOperacao,
   type ResultadoDoEnvio,
+  resolverRevisaoDaSincronizacao,
   type VisitaFinalizada,
 } from "./service";

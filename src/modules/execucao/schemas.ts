@@ -175,3 +175,10 @@ export const cabecalhosSchema = z.object({
   aparelhoId: z.uuid(),
   versao: z.string().min(1).max(40),
 });
+
+/** TL-100 "Marcar como resolvido" (03 §2.11 `sync_review_item`): observação opcional. */
+export const resolverRevisaoSchema = z.object({
+  id: z.uuid(),
+  rowVersion: z.number().int().positive(),
+  nota: texto.nullish(),
+});

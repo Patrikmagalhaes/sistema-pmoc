@@ -34,3 +34,26 @@ export interface GrupoDoPainel<T> {
  */
 export const destacarAAgendar = (referencia: string, hoje: string) =>
   referencia.slice(0, 7) <= hoje.slice(0, 7);
+
+/**
+ * TL-100 "Sincronização para revisar": motivo (03 §4 `sync_review_reason`; 02 §11.2) e operação
+ * (05 §6.4) como o ADM lê (UI).
+ */
+export const ROTULO_MOTIVO_DE_REVISAO: Record<string, string> = {
+  AGENDA_ALTERADA_PELO_ADM: "Agenda alterada pelo escritório (CF-01)",
+  VISITA_JA_REGISTRADA: "Visita já registrada pelo escritório (CF-03)",
+  VISITA_REATRIBUIDA: "Visita passou para outro técnico (CF-05)",
+  EQUIPAMENTO_INATIVADO: "Equipamento inativado (CF-06)",
+  OCORRENCIA_FORA_DO_PLANO: "Atividade saiu do plano (CF-06)",
+  VISITA_CANCELADA: "Visita cancelada (CF-08)",
+  OCORRENCIA_JA_RESOLVIDA: "Pendência já resolvida pelo escritório (CF-09)",
+};
+
+export const ROTULO_OPERACAO_DE_SYNC: Record<string, string> = {
+  "visit.start": "Início da visita",
+  "occurrence_record.upsert": "Registro de atividade",
+  "visit_equipment_note.upsert": "Observação do equipamento",
+  "photo.create": "Foto",
+  "photo.delete": "Exclusão de foto",
+  "visit_receipt.create": "Comprovante",
+};

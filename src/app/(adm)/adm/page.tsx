@@ -10,9 +10,15 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { FilterBar, urlCom } from "@/components/ui/filter-bar";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { dataBr, mesDeReferencia } from "@/lib/agenda";
-import { formatarData } from "@/lib/formato";
+import { formatarData, formatarDataHora } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
-import { destacarAAgendar, type FiltrosDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
+import {
+  destacarAAgendar,
+  type FiltrosDoPainel,
+  LINHAS_POR_GRUPO,
+  ROTULO_MOTIVO_DE_REVISAO,
+  ROTULO_OPERACAO_DE_SYNC,
+} from "@/lib/painel";
 import {
   listarClientesParaSelecao,
   listarContratosAVencer,
@@ -20,12 +26,14 @@ import {
 } from "@/modules/clientes";
 import { listarPendenciasDoPainel } from "@/modules/cronograma";
 import { obterConfiguracao } from "@/modules/empresa";
+import { listarAparelhosComEnvioPendente, listarRevisoesDaSincronizacao } from "@/modules/execucao";
 import { listarPmocsSemAssinatura } from "@/modules/pmoc";
 import { listarRegistradasSemRelatorio, listarRelatoriosAguardando } from "@/modules/relatorios";
 import { listarAgenda, listarTecnicosAtivos } from "@/modules/visitas";
 import { empresaDeps } from "@/server/arquivos";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
+import { ResolverRevisao } from "./resolver-revisao";
 
 export const metadata = { title: "Painel de pendências – Sistema PMOC" };
 
@@ -87,8 +95,8 @@ function Grupo({
 
 /**
  * TL-100 – Painel de pendências (RF-28; FL-18 passo 4; FL-20): tela inicial do ADM. Filtros do RN-117
- * na URL e um grupo por regra (RN-108 a RN-115), cada um levando à tela que resolve. Os blocos de
- * sincronização (Etapa 6) e "Resolver selecionadas" (TL-134, Etapa 7) entram nas etapas deles.
+ * na URL e um grupo por regra (RN-108 a RN-115), cada um levando à tela que resolve, mais os blocos
+ * de sincronização (04 §4.5 TL-100 complemento; AF-03). "Resolver selecionadas" (TL-134) é da Etapa 7.
  */
 export default async function PainelPage({ searchParams }: { searchParams: Promise<SP> }) {
   const s = await exigirArea(["ADM"]);
@@ -118,6 +126,8 @@ export default async function PainelPage({ searchParams }: { searchParams: Promi
     pmocs,
     contratos,
     aAgendar,
+    revisoes,
+    aparelhos,
   ] = await Promise.all([
     obterConfiguracao(s.ctx, empresaDeps(), agora),
     listarClientesParaSelecao(s.ctx, deps),
@@ -136,13 +146,24 @@ export default async function PainelPage({ searchParams }: { searchParams: Promi
       deps,
       agora,
     ),
+    listarRevisoesDaSincronizacao(s.ctx, f, deps),
+    // Aparelho não tem cliente, local nem data: só o técnico se aplica (RN-117).
+    listarAparelhosComEnvioPendente(s.ctx, f, deps, agora),
   ]);
   const cert = config?.certificadoAtual ?? null;
   const certificadoEmAlerta = cert && cert.estado !== "VALIDO" ? cert : null;
   const tudoEmDia =
-    [pendencias, atrasadas, semRelatorio, aguardando, pmocs, contratos, aAgendar].every(
-      (g) => g.total === 0,
-    ) && !certificadoEmAlerta;
+    [
+      pendencias,
+      atrasadas,
+      semRelatorio,
+      aguardando,
+      pmocs,
+      contratos,
+      aAgendar,
+      revisoes,
+      aparelhos,
+    ].every((g) => g.total === 0) && !certificadoEmAlerta;
 
   const atuais: Record<string, string | null> = {
     cliente: f.clienteId,
@@ -458,6 +479,89 @@ export default async function PainelPage({ searchParams }: { searchParams: Promi
                 { titulo: "Equipamentos", celula: (l) => l.equipamentos, numerico: true },
               ]}
             />
+          </Grupo>
+
+          <Grupo
+            id="sincronizacao"
+            titulo="Sincronização para revisar"
+            total={revisoes.total}
+            mostrados={revisoes.linhas.length}
+          >
+            <DataTable
+              embutida
+              rotulo="Sincronização para revisar"
+              linhas={revisoes.linhas}
+              chave={(l) => l.id}
+              // TL-132 (lançamento manual) chega na Etapa 7; até lá, a visita (TL-131).
+              href={(l) => `/adm/visitas/${l.visitaId}`}
+              colunas={[
+                { titulo: "Técnico", celula: (l) => l.tecnicoNome },
+                { titulo: "Local", celula: (l) => l.localNome },
+                {
+                  titulo: "Visita",
+                  numerico: true,
+                  celula: (l) =>
+                    l.visitaData
+                      ? dataBr(l.visitaData)
+                      : `Mês ${mesDeReferencia(l.visitaReferencia)}`,
+                },
+                {
+                  titulo: "Motivo",
+                  celula: (l) => (
+                    <span className="flex flex-col">
+                      <span>{ROTULO_MOTIVO_DE_REVISAO[l.motivo] ?? l.motivo}</span>
+                      <span className="text-small text-text-muted">
+                        {ROTULO_OPERACAO_DE_SYNC[l.operacao] ?? l.operacao}
+                      </span>
+                    </span>
+                  ),
+                },
+                { titulo: "Aplicado", celula: (l) => (l.aplicado ? "Sim" : "Não") },
+                {
+                  titulo: "Recebido em",
+                  celula: (l) => formatarDataHora(new Date(l.recebidoEm)),
+                  numerico: true,
+                },
+              ]}
+              acao={{
+                titulo: "Marcar como resolvido",
+                celula: (l) => <ResolverRevisao id={l.id} rowVersion={l.rowVersion} />,
+              }}
+            />
+          </Grupo>
+
+          <Grupo
+            id="envio-pendente"
+            titulo="Técnicos com envio pendente há mais de 24 h"
+            total={aparelhos.total}
+            mostrados={aparelhos.linhas.length}
+          >
+            <DataTable
+              embutida
+              rotulo="Técnicos com envio pendente há mais de 24 h"
+              linhas={aparelhos.linhas}
+              chave={(l) => l.id}
+              colunas={[
+                { titulo: "Técnico", celula: (l) => l.tecnicoNome },
+                { titulo: "Aparelho", celula: (l) => l.aparelho ?? "—" },
+                { titulo: "Itens pendentes", celula: (l) => l.pendentes, numerico: true },
+                {
+                  titulo: "Pendente desde",
+                  celula: (l) => formatarDataHora(new Date(l.pendenteDesde)),
+                  numerico: true,
+                },
+                {
+                  titulo: "Última sincronização",
+                  celula: (l) =>
+                    l.ultimaSincronizacao ? formatarDataHora(new Date(l.ultimaSincronizacao)) : "—",
+                  numerico: true,
+                },
+              ]}
+            />
+            <p className="text-small text-text-muted">
+              Fale com o técnico: os dados estão salvos no aparelho e só chegam quando ele abrir o
+              app com internet.
+            </p>
           </Grupo>
           <p className="text-caption text-text-muted">
             Cada grupo mostra até {LINHAS_POR_GRUPO} itens; os filtros valem para todos.

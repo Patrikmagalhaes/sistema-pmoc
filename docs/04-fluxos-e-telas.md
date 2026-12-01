@@ -1915,6 +1915,11 @@ Dois grupos novos no painel de pendências (decisão D7.9; RF-28 item 8; AF-03),
 | Sincronização para revisar | `sync_review_item.status = 'ABERTO'` (02 §11.2) | Técnico, local, visita, motivo, "Aplicado: sim/não", recebido em | Abrir a visita (TL-131) ou o lançamento (TL-132); "Marcar como resolvido" com observação (`resolution_note`) |
 | Técnicos com envio pendente há mais de 24 h | `device.oldest_pending_at < now() - 24 h` (decisão C3) | Técnico, aparelho, itens pendentes, pendente desde, última sincronização | Contato com o técnico (fora do sistema) |
 
+**Implementação (Etapa 6, 01/12/2026):**
+- Os dois grupos vêm depois dos demais grupos do TL-100 e contam para "Nenhuma pendência. Tudo em dia.". Só o ADM os vê (permissão `pendencia.resolver`).
+- **Sincronização para revisar:** a coluna "Visita" mostra a data agendada (ou "Mês {MM/AAAA}" sem data); "Motivo" traz o motivo legível com a operação abaixo (rótulos (UI) em `src/lib/painel.ts`). Tocar a linha abre o TL-131; o lançamento (TL-132) é da Etapa 7. Filtros do RN-117: cliente e local da visita, técnico que enviou e o dia (em São Paulo) em que o item chegou. "Marcar como resolvido" abre o diálogo "Marcar como resolvido?" ("O item sai do painel. Nada do que veio do aparelho é aplicado agora: se precisar, lance o dado pela visita.") com "Observação" opcional, que vira `resolution_note`. Grava `RESOLVIDO`, quem e quando, e fica no `audit_log`. Item já resolvido ou versão antiga: "Este item foi alterado por outra pessoa. Recarregue a página." (UF-07).
+- **Técnicos com envio pendente há mais de 24 h:** sem link (o contato é fora do sistema), com a nota "Fale com o técnico: os dados estão salvos no aparelho e só chegam quando ele abrir o app com internet." (UI). Do aparelho só o filtro de técnico se aplica: ele não tem cliente, local nem data. As 24 h [A VALIDAR] ficam em `SINCRONIZACAO.envioPendenteHoras`.
+
 #### TL-140 – Pedidos de titular (ADM)
 - **Objetivo:** registrar e acompanhar pedidos de titular recebidos pelo canal de contato (06 §2.5; decisão R2 2.10 a; AF-16). **Rota:** `/adm/lgpd`. **Permissão:** `ADM`.
 

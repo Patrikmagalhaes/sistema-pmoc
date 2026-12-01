@@ -13,6 +13,7 @@ import {
 import { descreverDispositivo } from "@/lib/formato";
 import { hojeEmSaoPaulo } from "@/lib/hoje";
 import { jsonCanonico } from "@/lib/json-canonico";
+import { type FiltrosDoPainel, type GrupoDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
 import {
   type ArquivosDeps,
   confirmarEnvioAutorizadoNaTransacao,
@@ -22,6 +23,7 @@ import {
   pngBemFormado,
   prepararEnvioAutorizado,
 } from "@/modules/arquivos";
+import { can } from "@/modules/autorizacao";
 import { criarRascunhoNaTransacao } from "@/modules/relatorios";
 import type { RequestContext } from "@/server/context";
 import type { Database, Tx } from "@/server/db";
@@ -43,6 +45,7 @@ import {
   operacaoSchema,
   prepararFotoSchema,
   pushSchema,
+  resolverRevisaoSchema,
 } from "./schemas";
 
 /**
@@ -75,7 +78,9 @@ export type CodigoErroExecucao =
   | "VISITA_JA_REGISTRADA"
   | "VISITA_CANCELADA"
   | "VISITA_NAO_INICIADA"
-  | "FALTANTES";
+  | "FALTANTES"
+  /** UF-07: item do painel já mudou (TL-100 "Marcar como resolvido"). */
+  | "ALTERADO_POR_OUTRO";
 
 export class ErroExecucao extends Error {
   constructor(
@@ -785,5 +790,64 @@ export async function finalizarVisita(
     );
     await criarRascunhoNaTransacao(tx, visitaId, tecnicoId); // VR-1
     return { visitaId, rowVersion: r.rowVersion, dataDeExecucao: r.dataDeExecucao };
+  });
+}
+
+// ---------------------------------------------------------------- painel do ADM (TL-100; AF-03)
+
+const GRUPO_VAZIO = { total: 0, linhas: [] };
+const podeRevisar = (ctx: RequestContext) => ctx.role === "ADM" && can(ctx, "pendencia.resolver");
+
+/** TL-100 "Sincronização para revisar" (02 §11.2; RF-28 item 8; D7.9). Só ADM. */
+export async function listarRevisoesDaSincronizacao(
+  ctx: RequestContext,
+  f: FiltrosDoPainel,
+  deps: { db: Database },
+): Promise<GrupoDoPainel<repo.RevisaoAberta>> {
+  if (!podeRevisar(ctx)) return GRUPO_VAZIO;
+  return deps.db.withTransaction(ctx, (tx) => repo.revisoesAbertas(tx, f, LINHAS_POR_GRUPO));
+}
+
+/** TL-100 "Técnicos com envio pendente há mais de 24 h" (decisão C3 [A VALIDAR]). Só ADM. */
+export async function listarAparelhosComEnvioPendente(
+  ctx: RequestContext,
+  f: FiltrosDoPainel,
+  deps: { db: Database },
+  agora = new Date(),
+): Promise<GrupoDoPainel<repo.AparelhoComEnvioPendente>> {
+  if (!podeRevisar(ctx)) return GRUPO_VAZIO;
+  const antesDe = new Date(agora.getTime() - SINCRONIZACAO.envioPendenteHoras * 3_600_000);
+  return deps.db.withTransaction(ctx, (tx) =>
+    repo.aparelhosComEnvioPendente(tx, f.tecnicoId, antesDe, LINHAS_POR_GRUPO),
+  );
+}
+
+/**
+ * TL-100 "Marcar como resolvido" (03 §2.11): o ADM conferiu o item. Nada do aparelho é reaplicado;
+ * se for preciso, o ADM lança pelo painel (FL-13). A mudança fica no `audit_log`.
+ */
+export async function resolverRevisaoDaSincronizacao(
+  ctx: RequestContext,
+  entrada: unknown,
+  deps: { db: Database },
+): Promise<void> {
+  if (!podeRevisar(ctx) || ctx.userId === null) {
+    throw new ErroExecucao("SEM_PERMISSAO", 403, "Só o administrador resolve estes itens.");
+  }
+  const p = resolverRevisaoSchema.safeParse(entrada);
+  if (!p.success) throw new ErroExecucao("DADOS_INVALIDOS", 422, MENSAGEM_SYNC.DADOS_INVALIDOS);
+  const nota = p.data.nota?.trim() ? p.data.nota.trim() : null;
+  const admId = ctx.userId;
+  await deps.db.withTransaction(ctx, async (tx) => {
+    if (await repo.resolverRevisao(tx, { ...p.data, nota }, admId)) return;
+    if (!(await repo.revisaoExiste(tx, p.data.id))) {
+      throw new ErroExecucao("NAO_ENCONTRADA", 404, "Item não encontrado.");
+    }
+    // UF-07: já resolvido por outro ADM ou versão antiga na tela.
+    throw new ErroExecucao(
+      "ALTERADO_POR_OUTRO",
+      409,
+      "Este item foi alterado por outra pessoa. Recarregue a página.",
+    );
   });
 }

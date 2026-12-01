@@ -14,6 +14,8 @@ export const SINCRONIZACAO = {
   folgaDoCursorSegundos: 300,
   /** 03 §2.11 [A VALIDAR]: `expires_at = created_at + 30 dias`. */
   validadeDaChaveDias: 30,
+  /** Decisão C3 [A VALIDAR]: TL-100 lista o aparelho com envio pendente há mais de 24 h. */
+  envioPendenteHoras: 24,
 } as const;
 
 /** Soma dias a uma data `YYYY-MM-DD` (sem fuso). */

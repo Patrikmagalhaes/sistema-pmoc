@@ -8,6 +8,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { montarConteudoDoComprovante, textoDoComprovante } from "../../src/lib/comprovante";
+import { SEM_FILTRO } from "../../src/lib/painel";
 import {
   baixarAgenda,
   type Cabecalhos,
@@ -15,9 +16,12 @@ import {
   ErroExecucao,
   enviarOperacoes,
   finalizarVisita,
+  listarAparelhosComEnvioPendente,
   listarFinalizadas,
+  listarRevisoesDaSincronizacao,
   prepararFoto,
   type ResultadoDaOperacao,
+  resolverRevisaoDaSincronizacao,
 } from "../../src/modules/execucao";
 import { agendarVisita, cancelarVisita } from "../../src/modules/visitas";
 import { buildContext } from "../../src/server/context";
@@ -25,7 +29,7 @@ import { gerarPdfComprovante } from "../../src/server/pdf/comprovante";
 import type { ArmazenamentoLocal } from "../../src/server/storage";
 import { pngDeTeste } from "../fixtures/png";
 import { type AmbienteDeEmissao, prepararEmissao } from "./fixture-emissao";
-import { admCtx } from "./helpers";
+import { admCtx, clientCtx } from "./helpers";
 
 const AGORA = new Date("2026-11-18T15:00:00Z");
 const REQ = "00000000-0000-4000-8000-0000000000ab";
@@ -993,5 +997,139 @@ describe("finalização: POST finalize (FL-11 passo 11; RN-085 a RN-087; VR-1)",
     expect(doB.visitas.map((x) => x.id)).not.toContain(cen.visitaId);
     const adm = await erroDe(listarFinalizadas(admCtx(), cabDe(), { pagina: 1 }, amb.deps));
     expect(adm).toMatchObject({ codigo: "SEM_PERMISSAO", status: 403 });
+  });
+});
+
+describe("TL-100: blocos de sincronização (04 §4.5; 02 §11.2; decisão C3; AF-03)", () => {
+  let t3: string;
+  let c: Cenario;
+  const doT3 = () => ({ ...SEM_FILTRO, tecnicoId: t3 });
+
+  beforeAll(async () => {
+    t3 = await amb.usuario("TECNICO");
+    c = await cenario(t3);
+    await cancelarVisita(
+      admCtx(),
+      { id: c.visitaId, rowVersion: c.rowVersion, motivo: null },
+      amb.deps,
+    );
+    // CF-08: o início chega depois do cancelamento e fica para o ADM; a fila do aparelho tinha 3.
+    await enviarOperacoes(
+      ctxDe(t3),
+      cabDe(),
+      { pendentes: 3, maisAntigaEm: "2026-11-19T08:00:00-03:00", operacoes: [iniciar(c)] },
+      amb.deps,
+    );
+  }, 120_000);
+
+  it("'Sincronização para revisar' lista o item ABERTO com técnico, local, motivo e se foi aplicado", async () => {
+    const g = await listarRevisoesDaSincronizacao(admCtx(), doT3(), amb.deps);
+    expect(g.total).toBe(1);
+    expect(g.linhas[0]).toMatchObject({
+      visitaId: c.visitaId,
+      operacao: "visit.start",
+      motivo: "VISITA_CANCELADA",
+      aplicado: false,
+      visitaData: "2026-11-20",
+    });
+    expect(g.linhas[0]?.tecnicoNome).toBeTruthy();
+    expect(g.linhas[0]?.localNome).toBeTruthy();
+    // RN-117: filtros de cliente e período também valem.
+    const outroCliente = await listarRevisoesDaSincronizacao(
+      admCtx(),
+      { ...doT3(), clienteId: randomUUID() },
+      amb.deps,
+    );
+    expect(outroCliente.total).toBe(0);
+    const depois = await listarRevisoesDaSincronizacao(
+      admCtx(),
+      { ...doT3(), de: "2999-01-01" },
+      amb.deps,
+    );
+    expect(depois.total).toBe(0);
+  });
+
+  it("'Marcar como resolvido': versão antiga é 409; resolvido sai do painel, com nota e auditoria", async () => {
+    const [item] = (await listarRevisoesDaSincronizacao(admCtx(), doT3(), amb.deps)).linhas;
+    if (!item) throw new Error("item esperado");
+    const velha = resolverRevisaoDaSincronizacao(
+      admCtx(),
+      { id: item.id, rowVersion: item.rowVersion + 1, nota: null },
+      amb.deps,
+    );
+    await expect(velha).rejects.toMatchObject({ codigo: "ALTERADO_POR_OUTRO", status: 409 });
+
+    await resolverRevisaoDaSincronizacao(
+      admCtx(),
+      { id: item.id, rowVersion: item.rowVersion, nota: "  Conferido com o técnico.  " },
+      amb.deps,
+    );
+    expect((await listarRevisoesDaSincronizacao(admCtx(), doT3(), amb.deps)).total).toBe(0);
+    const [r] = await amb.owner`SELECT status, resolved_at, resolved_by_user_id, resolution_note
+      FROM sync_review_item WHERE id = ${item.id}`;
+    expect(r).toMatchObject({ status: "RESOLVIDO", resolution_note: "Conferido com o técnico." });
+    expect(r?.resolved_at).not.toBeNull();
+    expect(r?.resolved_by_user_id).toBe(admCtx().userId);
+    const [a] =
+      await amb.owner`SELECT old_values->>'status' AS antes, new_values->>'status' AS depois
+      FROM audit_log WHERE table_name = 'sync_review_item' AND record_id = ${item.id}
+        AND action = 'UPDATE'`;
+    expect(a).toMatchObject({ antes: "ABERTO", depois: "RESOLVIDO" });
+
+    // De novo (outro ADM já resolveu): 409.
+    await expect(
+      resolverRevisaoDaSincronizacao(
+        admCtx(),
+        { id: item.id, rowVersion: item.rowVersion + 1, nota: null },
+        amb.deps,
+      ),
+    ).rejects.toMatchObject({ codigo: "ALTERADO_POR_OUTRO" });
+    await expect(
+      resolverRevisaoDaSincronizacao(
+        admCtx(),
+        { id: randomUUID(), rowVersion: 1, nota: null },
+        amb.deps,
+      ),
+    ).rejects.toMatchObject({ codigo: "NAO_ENCONTRADA", status: 404 });
+  });
+
+  it("decisão C3: aparelho com envio pendente há mais de 24 h aparece; antes disso, não", async () => {
+    const antes = await listarAparelhosComEnvioPendente(
+      admCtx(),
+      doT3(),
+      amb.deps,
+      new Date("2026-11-20T10:00:00Z"), // pendente desde 19/11 11:00 UTC: 23 h
+    );
+    expect(antes.total).toBe(0);
+    const depois = await listarAparelhosComEnvioPendente(
+      admCtx(),
+      doT3(),
+      amb.deps,
+      new Date("2026-11-20T12:00:00Z"), // 25 h
+    );
+    expect(depois.total).toBe(1);
+    expect(depois.linhas[0]).toMatchObject({
+      pendentes: 2,
+      pendenteDesde: "2026-11-19T11:00:00.000Z",
+      aparelho: "Safari em iOS",
+    });
+    expect(depois.linhas[0]?.ultimaSincronizacao).not.toBeNull();
+  });
+
+  it("só o ADM: técnico e cliente não veem os blocos nem resolvem (403)", async () => {
+    for (const ctx of [ctxDe(t3), clientCtx("A")]) {
+      expect((await listarRevisoesDaSincronizacao(ctx, SEM_FILTRO, amb.deps)).total).toBe(0);
+      expect(
+        (await listarAparelhosComEnvioPendente(ctx, SEM_FILTRO, amb.deps, new Date("2030-01-01")))
+          .total,
+      ).toBe(0);
+      await expect(
+        resolverRevisaoDaSincronizacao(
+          ctx,
+          { id: randomUUID(), rowVersion: 1, nota: null },
+          amb.deps,
+        ),
+      ).rejects.toMatchObject({ codigo: "SEM_PERMISSAO", status: 403 });
+    }
   });
 });
