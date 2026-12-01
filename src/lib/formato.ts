@@ -8,7 +8,10 @@ const dataHora = new Intl.DateTimeFormat("pt-BR", {
   timeZone: fuso,
 });
 
+const hora = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short", timeZone: fuso });
+
 export const formatarData = (d: Date | null | undefined) => (d ? data.format(d) : "—");
+export const formatarHora = (d: Date | null | undefined) => (d ? hora.format(d) : "—");
 export const formatarDataHora = (d: Date | null | undefined) => (d ? dataHora.format(d) : "—");
 
 /** Telefone só com dígitos → (11) 99999-0000 / (11) 3333-0000. */

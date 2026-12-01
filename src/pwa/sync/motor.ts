@@ -123,9 +123,12 @@ export function criarSincronizador(deps: SincronizadorDeps) {
         }
       }
       if (i.operacao === "visit_receipt.create") {
+        // 05 §6.9 (OF-05): imagem e conteúdo saíram com o item da fila; do comprovante fica só a
+        // marca de enviado (TL-204 "Comprovante enviado em {data}"), sem o nome do responsável.
         await db.receipts.update(i.alvoId, {
           estado: "ENVIADO",
           enviadoEm: agora().toISOString(),
+          responsavel: "",
         });
       }
       if (i.operacao === "photo.create") {

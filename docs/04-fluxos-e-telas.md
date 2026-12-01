@@ -1576,6 +1576,13 @@ Atividades em ordem RN-051. Atividade de ocorrência `PENDENTE` incluída de out
 | Offline | Botão desabilitado com texto E-11.12. |
 | Concluído | Vai para TL-205. |
 
+**Implementação (Etapa 6, 01/12/2026):**
+- **Resumo:** OK, NOK, fotos e envios pendentes. Faltantes agrupados por equipamento (TAG), cada um com a atividade e os motivos; tocar leva ao TL-203 na atividade. Sem faltantes: "Nada faltando" / "Todas as atividades estão registradas." (UI).
+- **"Finalizar visita"** desabilitado com o motivo visível (doc 08 FE-H5.2), nesta ordem: "Complete os itens que faltam para finalizar."; E-11.12; "Um envio foi recusado pelo escritório. Veja em Envios pendentes."; "Aguarde o envio ao escritório para finalizar." (UI). Confirmação "Finalizar a visita?" / "Depois de finalizar você não altera mais os registros." (RN-087).
+- **Concluído:** o TL-205 é da Etapa 8; até lá o app vai para o TL-200, aba Finalizadas, com "Visita finalizada." (como a decisão do usuário de 01/12/2026 sobre visitas finalizadas), e a sincronização tira a visita do aparelho (PW-08).
+- **Erros:** 422 `FALTANTES` mostra a mensagem do servidor e junta os itens apontados à lista (E-11.13); 409 e 404 mostram a mensagem do servidor (E-11.14, E-11.2); nos três casos o app sincroniza para trazer o que mudou no escritório. Falha de rede: texto de E-11.12. Sessão expirada, versão antiga e servidor fora: textos próprios (UI).
+- **Comprovante (opcional):** "Coletar comprovante" habilitado com zero faltantes (senão desabilitado com "Disponível quando todas as atividades estiverem registradas.", UI). Salvo e não enviado: etiqueta "Comprovante não enviado" e "Ver comprovante". Enviado: "Comprovante enviado em {data}.". Recusado pelo servidor: "Não foi possível enviar o comprovante. Colete de novo." com "Coletar comprovante".
+
 #### TL-205 – Relatório da visita (técnico)
 - **Objetivo:** gerar, revisar e enviar (RF-24, RF-25). **Fluxo:** FL-12. Permissão: só visitas que ele finalizou (RN-167); visita finalizada pelo ADM = somente leitura.
 
@@ -1842,6 +1849,12 @@ Seção **Seus dados (LGPD)** – texto com o canal de contato (LG-25) e o que o
 | Erro | Hash diferente no servidor (422): "Não foi possível enviar o comprovante. Colete de novo." |
 
 Onde aparece depois de enviado: ADM em TL-131 (seção **Comprovante**: nome, data/hora do aparelho e de recebimento, download do PDF); cliente em TL-301, aba Realizadas (coluna "Comprovante" com download do PDF).
+
+**Implementação (Etapa 6, 01/12/2026):**
+- **Conteúdo** congelado ao abrir a tela (o que o responsável vê é o que entra no `sha256`); "fim" = hora do aparelho ao abrir. Só as ocorrências que o técnico registra (as resolvidas pelo escritório, CF-09, e as fora do plano, CF-06, ficam fora) e as fotos ativas. Mostra data, início, fim, técnico, local (nome e código), endereço, equipamentos atendidos com OK/NOK e "Requer corretiva", "Fotos: {n}" e o termo vigente. Sem termo no aparelho: "O termo do comprovante ainda não está no aparelho. Conecte-se para baixar." (UI).
+- **Assinatura:** `SignaturePad` próprio com Pointer Events (dedo, caneta ou mouse), sem biblioteca (doc 08 §3.12); PNG de 800×320 px com fundo branco. "Pelo menos um traço" = um risco; um toque sozinho não conta.
+- **Ações:** "Confirmar" (rótulo deste doc; o doc 08 tinha "Salvar comprovante" [A VALIDAR rótulo]) fica desabilitado até nome e assinatura, com "Preencha o nome e a assinatura do responsável." (UI); "Cancelar" volta sem gravar. Sem todas as atividades registradas: "Complete os itens faltantes antes de coletar o comprovante." (UI).
+- **Salvo e não enviado:** "Comprovante salvo." com responsável, hora da assinatura e o estado de envio; "Refazer" fica desabilitado enquanto o envio está em andamento ("O comprovante está sendo enviado.", UI). No TL-207, o item do comprovante leva a etiqueta "Comprovante não enviado".
 
 #### TL-007 – Verificar documento (pública)
 - **Objetivo:** conferir se um PDF do sistema é autêntico pelo código impresso no rodapé (RN-187; 06 INT-14; decisões B7 a e R2 2.8 b). **Rota:** `/verificar` e `/verificar/{codigo}` (o link do rodapé abre direto o resultado). **Permissão:** pública, sem login.

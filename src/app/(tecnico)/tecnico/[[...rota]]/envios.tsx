@@ -2,7 +2,7 @@
 import { CalendarPlus, CloudCheck, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { ActionBar } from "@/components/pwa/moldura";
-import { StatusBadge } from "@/components/status-badge";
+import { StatusBadge, Tag } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Carregando, Skeleton } from "@/components/ui/skeleton";
@@ -138,6 +138,12 @@ function ItemDeEnvio({ item, descricao }: { item: ItemDaFila; descricao: string 
         </div>
         {!conferir && <StatusBadge tipo="envio" valor={estadoDeEnvio([item])} />}
       </div>
+      {/* TL-206 "Pendente de envio": a etiqueta aparece também aqui. */}
+      {item.operacao === "visit_receipt.create" && !conferir && (
+        <Tag tom="warning" className="self-start">
+          Comprovante não enviado
+        </Tag>
+      )}
       {(item.estado === "ERRO" || conferir || item.mensagem) && (
         <p className="text-small text-warning-text">
           {item.mensagem}

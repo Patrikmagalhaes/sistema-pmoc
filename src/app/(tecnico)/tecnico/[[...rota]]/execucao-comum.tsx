@@ -123,6 +123,14 @@ export function mensagemDoAparelho(e: unknown): string {
         return "A observação já enviada não pode ficar em branco."; // (UI)
       case "VALOR_INVALIDO":
         return "Valor fora do limite."; // (UI)
+      case "COMPROVANTE_INCOMPLETO":
+        return "Preencha o nome (3 a 120 caracteres) e a assinatura do responsável."; // (UI)
+      case "FALTAM_ITENS":
+        return "Complete os itens faltantes antes de coletar o comprovante."; // (UI)
+      case "COMPROVANTE_ENVIADO":
+        return "Esta visita já tem um comprovante enviado.";
+      case "COMPROVANTE_EM_ENVIO":
+        return "O comprovante está sendo enviado."; // (UI)
       case "FORMATO":
       case "TAMANHO":
       case "LIMITE":

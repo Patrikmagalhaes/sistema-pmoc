@@ -7,6 +7,7 @@ import {
   excluirFoto,
   fotosAtivasDoEquipamento,
   iniciarVisita,
+  salvarComprovante,
   salvarObservacao,
   salvarRegistro,
 } from "./acoes";
@@ -267,5 +268,79 @@ describe("adicionarFoto e excluirFoto (RF-21.5; RN-185; E-11.11)", () => {
     const fila = await db.outbox.where("alvoId").equals(f.id).sortBy("seq");
     expect(fila.map((i) => i.operacao)).toEqual(["photo.create", "photo.delete"]);
     expect(existe(fila[1]).dados).toEqual({ fotoId: f.id });
+  });
+});
+
+describe("salvarComprovante (TL-206; RN-189; AF-10)", () => {
+  const comprovante = (o: Partial<Parameters<typeof salvarComprovante>[1]> = {}) => ({
+    visitaId: v.id,
+    responsavel: "  Zelador Fictício  ",
+    assinaturaPng: "iVBORw0KGgo=",
+    conteudo: { visitaId: v.id } as Parameters<typeof salvarComprovante>[1]["conteudo"],
+    sha256: "c".repeat(64),
+    termoVersao: 1,
+    ...o,
+  });
+
+  async function tudoRegistrado() {
+    await iniciarVisita(db, v.id);
+    for (const a of v.atividades) {
+      await salvarRegistro(db, {
+        visitaId: v.id,
+        ocorrenciaId: a.ocorrenciaId,
+        ...vazio,
+        resultado: "OK",
+        valorMedido: a.natureza === "MEDICAO" ? 220 : null,
+      });
+    }
+  }
+
+  it("só com zero faltantes (TL-204)", async () => {
+    await iniciarVisita(db, v.id);
+    await expect(salvarComprovante(db, comprovante())).rejects.toThrow(
+      new ErroNoAparelho("FALTAM_ITENS"),
+    );
+  });
+
+  it("grava, põe na fila e refazer substitui o ainda não enviado (mesmo id)", async () => {
+    await tudoRegistrado();
+    const c1 = await salvarComprovante(db, comprovante(), new Date("2026-12-01T12:00:00Z"));
+    expect(c1).toMatchObject({ estado: "PENDENTE", responsavel: "Zelador Fictício" });
+    const c2 = await salvarComprovante(db, comprovante({ responsavel: "Síndica Fictícia" }));
+    expect(c2.id).toBe(c1.id);
+    expect(await db.receipts.count()).toBe(1);
+    const itens = (await db.outbox.toArray()).filter((i) => i.operacao === "visit_receipt.create");
+    expect(itens).toHaveLength(1);
+    expect(existe(itens[0]).dados).toMatchObject({
+      responsavel: "Síndica Fictícia",
+      sha256: "c".repeat(64),
+      termoVersao: 1,
+    });
+  });
+
+  it("não refaz o que já está em envio nem o enviado; recusa nome curto", async () => {
+    await tudoRegistrado();
+    await expect(salvarComprovante(db, comprovante({ responsavel: "Zé" }))).rejects.toThrow(
+      new ErroNoAparelho("COMPROVANTE_INCOMPLETO"),
+    );
+    const c = await salvarComprovante(db, comprovante());
+    const [item] = await db.outbox.where("alvoId").equals(c.id).toArray();
+    await db.outbox.update(existe(item).seq as number, { estado: "ENVIANDO", tentativas: 1 });
+    await expect(salvarComprovante(db, comprovante())).rejects.toThrow(
+      new ErroNoAparelho("COMPROVANTE_EM_ENVIO"),
+    );
+    await db.outbox.clear();
+    await db.receipts.update(c.id, { estado: "ENVIADO" });
+    await expect(salvarComprovante(db, comprovante())).rejects.toThrow(
+      new ErroNoAparelho("COMPROVANTE_ENVIADO"),
+    );
+  });
+
+  it("depois de recusado pelo servidor (INVALIDO), coleta de novo", async () => {
+    await tudoRegistrado();
+    const c = await salvarComprovante(db, comprovante());
+    await db.outbox.where("alvoId").equals(c.id).delete();
+    await db.receipts.update(c.id, { estado: "INVALIDO" });
+    expect(await salvarComprovante(db, comprovante())).toMatchObject({ estado: "PENDENTE" });
   });
 });

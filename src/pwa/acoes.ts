@@ -2,8 +2,11 @@
  * Ações do técnico no aparelho (FL-11; PW-01): gravam primeiro no IndexedDB e põem a alteração na
  * fila, na mesma transação. A tela nunca espera a rede (OF-02); o envio é do motor (`sync/motor.ts`).
  */
+import { type ConteudoDoComprovante, NOME_DO_RESPONSAVEL } from "@/lib/comprovante";
 import {
+  aRegistrar,
   FOTO,
+  faltantesDaVisita,
   LEGENDA_MAX,
   type NaturezaDaAtividade,
   type ProblemaNaFoto,
@@ -12,7 +15,13 @@ import {
   problemaNoRascunho,
   type Resultado,
 } from "@/lib/execucao";
-import type { BancoLocal, FotoNoAparelho, RegistroNoAparelho, VisitaNoAparelho } from "./db";
+import type {
+  BancoLocal,
+  ComprovanteNoAparelho,
+  FotoNoAparelho,
+  RegistroNoAparelho,
+  VisitaNoAparelho,
+} from "./db";
 import { enfileirar } from "./sync/fila";
 
 export class ErroNoAparelho extends Error {
@@ -21,6 +30,12 @@ export class ErroNoAparelho extends Error {
       | "VISITA_FORA_DO_APARELHO"
       | "NAO_INICIADA"
       | "OBSERVACAO_VAZIA"
+      /** TL-206: nome fora de 3 a 120 caracteres ou conteúdo de outra visita. */
+      | "COMPROVANTE_INCOMPLETO"
+      /** TL-206 só com zero faltantes (TL-204). */
+      | "FALTAM_ITENS"
+      | "COMPROVANTE_ENVIADO"
+      | "COMPROVANTE_EM_ENVIO"
       | ProblemaNoRascunho
       | ProblemaNaFoto,
   ) {
@@ -302,3 +317,96 @@ export async function excluirFoto(
 
 /** Limite de fotos do equipamento atingido (E-11.11): os botões ficam desabilitados com o motivo. */
 export const limiteDeFotos = (ativas: number) => ativas >= FOTO.porEquipamento;
+
+export interface NovoComprovante {
+  visitaId: string;
+  /** TL-206: 3 a 120 caracteres (`NOME_DO_RESPONSAVEL`). */
+  responsavel: string;
+  /** PNG da assinatura em base64. */
+  assinaturaPng: string;
+  /** Conteúdo exibido ao responsável e o `sha256` dele (`conteudoDoComprovante`). */
+  conteudo: ConteudoDoComprovante;
+  sha256: string;
+  /** Versão do `TERMO_COMPROVANTE` exibida (baixada com a agenda). */
+  termoVersao: number;
+}
+
+/**
+ * TL-206 "Confirmar" / "Refazer" (RN-189; AF-10): grava o comprovante no aparelho e põe
+ * `visit_receipt.create` na fila. Só com zero faltantes (TL-204). Refazer substitui o comprovante
+ * ainda não enviado; o já enviado, ou em envio, não muda (um por visita, 03 §2.11).
+ */
+export async function salvarComprovante(
+  db: BancoLocal,
+  c: NovoComprovante,
+  agora = new Date(),
+): Promise<ComprovanteNoAparelho> {
+  return db.transaction(
+    "rw",
+    [db.visits, db.records, db.photos, db.receipts, db.outbox],
+    async () => {
+      const v = await visitaDoAparelho(db, c.visitaId);
+      if (estadoNoAparelho(v) !== "EM_ANDAMENTO") throw new ErroNoAparelho("NAO_INICIADA");
+      if (v.comprovanteEnviadoEm) throw new ErroNoAparelho("COMPROVANTE_ENVIADO");
+      const responsavel = c.responsavel.trim();
+      if (
+        responsavel.length < NOME_DO_RESPONSAVEL.min ||
+        responsavel.length > NOME_DO_RESPONSAVEL.max ||
+        c.conteudo.visitaId !== v.id
+      ) {
+        throw new ErroNoAparelho("COMPROVANTE_INCOMPLETO");
+      }
+      const registros = await db.records.where("visitaId").equals(v.id).toArray();
+      const fotos = (await db.photos.where("visitaId").equals(v.id).toArray()).filter(
+        (f) => !f.excluida,
+      );
+      const porEquipamento = new Map<string, number>();
+      for (const f of fotos) {
+        porEquipamento.set(f.equipamentoId, (porEquipamento.get(f.equipamentoId) ?? 0) + 1);
+      }
+      const faltantes = faltantesDaVisita(
+        v.atividades.filter((a) => aRegistrar(a.estado)),
+        new Map(registros.map((r) => [r.ocorrenciaId, r])),
+        porEquipamento,
+      );
+      if (faltantes.length > 0) throw new ErroNoAparelho("FALTAM_ITENS");
+
+      const atual = await db.receipts.where("visitaId").equals(v.id).first();
+      if (atual?.estado === "ENVIADO") throw new ErroNoAparelho("COMPROVANTE_ENVIADO");
+      const naFila = atual ? await db.outbox.where("alvoId").equals(atual.id).toArray() : [];
+      if (naFila.some((i) => i.estado !== "PENDENTE" || i.tentativas > 0)) {
+        throw new ErroNoAparelho("COMPROVANTE_EM_ENVIO");
+      }
+      await db.outbox.bulkDelete(naFila.map((i) => i.seq as number));
+
+      const comprovante: ComprovanteNoAparelho = {
+        id: atual?.id ?? crypto.randomUUID(),
+        visitaId: v.id,
+        estado: "PENDENTE",
+        responsavel,
+        assinadoEm: agora.toISOString(),
+        enviadoEm: null,
+      };
+      await db.receipts.put(comprovante);
+      await enfileirar(db, {
+        visita: v,
+        alvoId: comprovante.id,
+        baseRowVersion: null,
+        operacao: {
+          operacao: "visit_receipt.create",
+          dados: {
+            responsavel,
+            assinaturaPng: c.assinaturaPng,
+            conteudo: c.conteudo,
+            sha256: c.sha256,
+            termoVersao: c.termoVersao,
+            assinadoEm: comprovante.assinadoEm,
+          },
+        },
+        juntar: false,
+        agora,
+      });
+      return comprovante;
+    },
+  );
+}

@@ -274,3 +274,99 @@ test("FL-11: TL-202 e TL-203 – registrar OK/NOK, valor, observação e foto se
   if (!producao) await expect(p2.getByText("1/10")).toBeVisible();
   await outro.close();
 });
+
+test("FL-11 até o fim: faltantes no TL-204, comprovante sem conexão (TL-206), reconectar e finalizar (RN-085 a RN-087, RN-189, E-11.12, PW-08)", async ({
+  page,
+  context,
+}) => {
+  test.skip(
+    producao,
+    "Foto obrigatória e PDF do comprovante usam o armazenamento, que recusa por desenho no build de produção até o Supabase (05 §3.7).",
+  );
+  // Continua o teste anterior: a Sala 101 já está registrada; falta a Sala 102.
+  await entrar(page);
+  await cartao(page).click();
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByRole("button", { name: "Revisar e finalizar" }).click();
+  await expect(page).toHaveURL(/\/finalizar$/);
+  await expect(page.getByRole("heading", { name: "Faltam 3 itens" })).toBeVisible();
+  await expect(page.getByText("sem marcação, sem foto")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Finalizar visita" })).toBeDisabled();
+  await expect(page.getByText("Complete os itens que faltam para finalizar.")).toBeVisible();
+
+  // Sem conexão: "Ir ao item faltante" leva à atividade e mostra o que falta (RN-085).
+  await context.setOffline(true);
+  await page.getByRole("link", { name: /Verificar dreno e bandeja/ }).click();
+  await expect(page).toHaveURL(/\/equipamentos\/[0-9a-f-]+\?atividade=/);
+  const dreno = atividade(page, "Verificar dreno e bandeja");
+  await expect(dreno.getByText("Falta: sem marcação, sem foto.")).toBeVisible();
+  await expect(page.getByText("Tire pelo menos uma foto do equipamento.")).toBeVisible();
+
+  await atividade(page, "Limpar filtros de ar")
+    .getByRole("button", { name: "OK", exact: true })
+    .click();
+  const medir = atividade(page, "Medir tensão de alimentação");
+  await medir.getByRole("button", { name: "OK", exact: true }).click();
+  await medir.getByLabel("Valor medido").fill("127");
+  await medir.getByLabel("Valor medido").blur();
+  await dreno.getByRole("button", { name: "OK", exact: true }).click();
+  await page.getByLabel("Galeria").setInputFiles({
+    name: "dreno.png",
+    mimeType: "image/png",
+    buffer: pngDeTeste(),
+  });
+  await page
+    .getByRole("dialog", { name: "Nova foto" })
+    .getByRole("button", { name: "Salvar foto" })
+    .click();
+  await expect(page.getByText("3 de 3 atividades")).toBeVisible();
+
+  // TL-204 sem conexão: nada faltando, mas finalizar exige conexão (E-11.12; DFT-07).
+  await page.getByRole("button", { name: "Revisar e finalizar" }).click();
+  await expect(page.getByRole("heading", { name: "Nada faltando" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Finalizar visita" })).toBeDisabled();
+  await expect(page.getByText("Conecte-se para finalizar. Seus dados estão salvos.")).toBeVisible();
+
+  // TL-206 sem conexão: conteúdo dos registros do aparelho, termo, nome e assinatura.
+  await page.getByRole("link", { name: "Coletar comprovante" }).click();
+  await expect(page.getByRole("heading", { name: "Comprovante de visita" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Equipamentos atendidos" })).toBeVisible();
+  await expect(page.getByText("Fotos: 2")).toBeVisible();
+  await expect(page.getByText(/Declaro que acompanhei a visita técnica/)).toBeVisible();
+  const confirmar = page.getByRole("button", { name: "Confirmar" });
+  await expect(confirmar).toBeDisabled();
+  await page.getByLabel("Nome do responsável").fill("Zelador Fictício");
+  const area = page.getByRole("img", { name: "Área de assinatura do responsável" });
+  await area.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const caixa = await area.boundingBox();
+  if (!caixa) throw new Error("Área de assinatura sem tamanho.");
+  await page.mouse.move(caixa.x + 30, caixa.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(caixa.x + 150, caixa.y + 80, { steps: 8 });
+  await page.mouse.move(caixa.x + 220, caixa.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await confirmar.click();
+  await expect(page).toHaveURL(/\/finalizar$/);
+  await expect(page.getByText("Comprovante salvo.")).toBeVisible();
+  await expect(page.getByText("Comprovante não enviado")).toBeVisible();
+
+  // Reconecta: tudo vai ao servidor (o PDF do comprovante é gerado lá) e a finalização libera.
+  await context.setOffline(false);
+  await expect(page.getByRole("link", { name: "Envios: tudo enviado" })).toBeVisible();
+  await expect(page.getByText(/^Comprovante enviado em /)).toBeVisible();
+  const finalizar = page.getByRole("button", { name: "Finalizar visita" });
+  await expect(finalizar).toBeEnabled();
+  await finalizar.click();
+  const dialogo = page.getByRole("dialog", { name: "Finalizar a visita?" });
+  await expect(
+    dialogo.getByText("Depois de finalizar você não altera mais os registros."),
+  ).toBeVisible();
+  await dialogo.getByRole("button", { name: "Finalizar visita" }).click();
+
+  // Conferido no servidor: a visita está nas Finalizadas e saiu do aparelho (PW-08).
+  await expect(page).toHaveURL(/\/tecnico\?aba=finalizadas$/);
+  await expect(page.getByText("Visita finalizada.")).toBeVisible();
+  await expect(page.getByText("Torre A")).toBeVisible();
+  await page.getByRole("link", { name: "Próximas" }).click();
+  await expect(page.getByText("Nenhuma visita agendada para você.")).toBeVisible();
+});

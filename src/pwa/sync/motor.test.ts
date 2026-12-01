@@ -389,4 +389,45 @@ describe("fotos e comprovante (05 §6.4)", () => {
     expect(await db.receipts.get(id)).toMatchObject({ estado: "INVALIDO" });
     expect(await db.outbox.count()).toBe(0);
   });
+
+  it("comprovante aceito: fica só a marca de enviado, sem imagem nem nome (05 §6.9; OF-05)", async () => {
+    await iniciarVisita(db, v1.id);
+    const visita = existe(await db.visits.get(v1.id));
+    const id = "80000000-0000-4000-8000-000000000002";
+    await db.receipts.put({
+      id,
+      visitaId: v1.id,
+      estado: "PENDENTE",
+      responsavel: "Fulano de Tal",
+      assinadoEm: agora.toISOString(),
+      enviadoEm: null,
+    });
+    await db.transaction("rw", db.outbox, () =>
+      enfileirar(db, {
+        visita,
+        alvoId: id,
+        baseRowVersion: null,
+        operacao: {
+          operacao: "visit_receipt.create",
+          dados: {
+            responsavel: "Fulano de Tal",
+            assinaturaPng: "iVBORw0KGgo=",
+            conteudo: {},
+            sha256: "b".repeat(64),
+            termoVersao: 1,
+            assinadoEm: agora.toISOString(),
+          },
+        },
+        juntar: false,
+        agora,
+      }),
+    );
+    await s.sincronizar();
+    expect(await db.receipts.get(id)).toMatchObject({
+      estado: "ENVIADO",
+      enviadoEm: expect.any(String),
+      responsavel: "",
+    });
+    expect(await db.outbox.count()).toBe(0);
+  });
 });
