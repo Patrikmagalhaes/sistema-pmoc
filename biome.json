@@ -11,7 +11,9 @@
       "!playwright-report",
       "!coverage",
       "!tmp",
-      "!tests/.tmp-mod02"
+      "!tests/.tmp-mod02",
+      "!public/sw.js",
+      "!public/sw.js.map"
     ]
   },
   "css": { "parser": { "tailwindDirectives": true } },

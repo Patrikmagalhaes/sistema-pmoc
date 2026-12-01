@@ -10,3 +10,7 @@ playwright-report
 coverage
 tests/tmp-mod02
 tmp/
+
+# Service worker gerado por `serwist build` (serwist.config.js)
+public/sw.js
+public/sw.js.map
