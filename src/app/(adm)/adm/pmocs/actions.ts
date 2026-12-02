@@ -13,6 +13,7 @@ import {
   type MudancaNoPlano,
   previaDaMudancaNoPlano,
   type ResultadoRecalculo,
+  registrarObservacaoDoPmoc,
   removerAtividadeDoPlano,
   restaurarAtividadeDoPlano,
   verificarEmissao,
@@ -184,3 +185,10 @@ export const gerarFichaAction = sessionAction
       throw e;
     }
   });
+
+/** TL-120 aba "Versões e assinaturas": "Registrar observação" (RN-133). Não muda estado. */
+export const registrarObservacaoAction = sessionAction
+  .inputSchema(z.object({ pmocId: z.uuid(), nota: z.string() }))
+  .action(async ({ parsedInput, ctx }) =>
+    executar(() => registrarObservacaoDoPmoc(ctx.req, parsedInput, deps())),
+  );

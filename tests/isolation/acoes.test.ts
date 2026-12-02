@@ -84,6 +84,7 @@ import {
   pmocDoPortal,
   pmocsDoPortal,
   previaDaMudancaNoPlano,
+  registrarObservacaoDoPmoc,
   removerAtividadeDoPlano,
   restaurarAtividadeDoPlano,
   verificarEmissao,
@@ -226,6 +227,9 @@ const ACTIONS: Record<string, Caso> = {
   ),
   "adm/pmocs#incluirNovaAction": soAdm((c) =>
     incluirAtividadeNova(c, { pmocId: S.pmocBId } as never, d),
+  ),
+  "adm/pmocs#registrarObservacaoAction": soAdm((c) =>
+    registrarObservacaoDoPmoc(c, { pmocId: S.pmocBId, nota: "x" }, d),
   ),
   // Agenda (TL-130, TL-131; FL-10)
   "adm/visitas#agendarVisitaAction": soAdm((c) =>

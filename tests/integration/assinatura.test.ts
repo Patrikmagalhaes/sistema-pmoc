@@ -11,6 +11,7 @@ import {
   assinarDocumento,
   type ErroAssinatura,
 } from "../../src/modules/assinaturas";
+import { type ErroPmoc, obterPmoc, registrarObservacaoDoPmoc } from "../../src/modules/pmoc";
 import { relatorioPorCodigoNaTransacao, retirarDeAssinatura } from "../../src/modules/relatorios";
 import { buildContext } from "../../src/server/context";
 import { gerarPdfComEvidencias } from "../../src/server/pdf/evidencias";
@@ -375,4 +376,92 @@ describe("RF-26: assinatura do relatório pelo cliente", () => {
       "Este relatório foi retirado para correção e não está mais disponível para assinatura.",
     );
   }, 120_000);
+});
+
+describe("RN-133: observação de acompanhamento do PMOC aguardando assinatura (TL-120)", () => {
+  const depsPmoc = () => ({ db: amb.db });
+  const falhaPmoc = (p: Promise<unknown>) =>
+    p.then(() => null).catch((e: unknown) => e as ErroPmoc);
+  const notas = async (pmocId: string) =>
+    (
+      await amb.owner`SELECT n.note FROM document_follow_up_note n
+      JOIN pmoc_version v ON v.id = n.pmoc_version_id WHERE v.pmoc_id = ${pmocId}`
+    ).map((r) => r.note as string);
+
+  it("grava na versão atual sem mudar o estado; a TL-120 lista com autor e versão", async () => {
+    const p = await pmocEmitido();
+    expect((await obterPmoc(admCtx(), p.pmocId, depsPmoc()))?.podeRegistrarObservacao).toBe(true);
+
+    await registrarObservacaoDoPmoc(
+      admCtx(),
+      { pmocId: p.pmocId, nota: "  Cliente pediu mais prazo.  " },
+      depsPmoc(),
+    );
+
+    const [n] = await amb.owner`SELECT * FROM document_follow_up_note
+      WHERE pmoc_version_id = ${p.versaoId}`;
+    expect(n).toMatchObject({ document_type: "PMOC_VERSAO", note: "Cliente pediu mais prazo." });
+    const [v] = await amb.owner`SELECT status FROM pmoc_version WHERE id = ${p.versaoId}`;
+    expect(v?.status).toBe("AGUARDANDO_ASSINATURA");
+    const [pm] = await amb.owner`SELECT status FROM pmoc WHERE id = ${p.pmocId}`;
+    expect(pm?.status).toBe("EMITIDO");
+
+    const tela = await obterPmoc(admCtx(), p.pmocId, depsPmoc());
+    expect(tela?.observacoes).toHaveLength(1);
+    expect(tela?.observacoes[0]).toMatchObject({ versao: 1, nota: "Cliente pediu mais prazo." });
+    // Nota interna do ADM: o cliente não a vê.
+    const cliente = await amb.usuario("CLIENTE", p.clienteId);
+    const doCliente = await obterPmoc(ctxCliente(cliente, p.clienteId), p.pmocId, depsPmoc());
+    expect(doCliente?.observacoes).toEqual([]);
+    expect(doCliente?.podeRegistrarObservacao).toBe(false);
+  }, 90_000);
+
+  it("observação em branco é recusada no campo, nada gravado", async () => {
+    const p = await pmocEmitido();
+    const e = await falhaPmoc(
+      registrarObservacaoDoPmoc(admCtx(), { pmocId: p.pmocId, nota: "   " }, depsPmoc()),
+    );
+    expect(e).toMatchObject({ codigo: "VALIDACAO", campo: "nota" });
+    expect(await notas(p.pmocId)).toEqual([]);
+  }, 90_000);
+
+  it("depois da assinatura do cliente não aceita mais; as notas anteriores continuam", async () => {
+    const p = await pmocEmitido();
+    await registrarObservacaoDoPmoc(admCtx(), { pmocId: p.pmocId, nota: "Antes" }, depsPmoc());
+    await assinarPmoc(await amb.usuario("CLIENTE", p.clienteId), p);
+
+    const e = await falhaPmoc(
+      registrarObservacaoDoPmoc(admCtx(), { pmocId: p.pmocId, nota: "Depois" }, depsPmoc()),
+    );
+    expect(e?.codigo).toBe("ESTADO");
+    expect(await notas(p.pmocId)).toEqual(["Antes"]);
+    const tela = await obterPmoc(admCtx(), p.pmocId, depsPmoc());
+    expect(tela?.podeRegistrarObservacao).toBe(false);
+    expect(tela?.observacoes.map((o) => o.nota)).toEqual(["Antes"]);
+  }, 90_000);
+
+  it("PMOC histórico é somente leitura (RN-146)", async () => {
+    const p = await pmocEmitido();
+    await amb.comoSistema(
+      (tx) =>
+        tx`UPDATE pmoc SET status = 'HISTORICO', historic_since = now() WHERE id = ${p.pmocId}`,
+    );
+    const e = await falhaPmoc(
+      registrarObservacaoDoPmoc(admCtx(), { pmocId: p.pmocId, nota: "x" }, depsPmoc()),
+    );
+    expect(e?.codigo).toBe("ESTADO");
+    expect((await obterPmoc(admCtx(), p.pmocId, depsPmoc()))?.podeRegistrarObservacao).toBe(false);
+  }, 90_000);
+
+  it("RN-133: técnico e cliente não registram (SEM_PERMISSAO)", async () => {
+    const p = await pmocEmitido();
+    const cliente = await amb.usuario("CLIENTE", p.clienteId);
+    for (const ctx of [ctxTecnico(t1), ctxCliente(cliente, p.clienteId)]) {
+      const e = await falhaPmoc(
+        registrarObservacaoDoPmoc(ctx, { pmocId: p.pmocId, nota: "x" }, depsPmoc()),
+      );
+      expect(e?.codigo).toBe("SEM_PERMISSAO");
+    }
+    expect(await notas(p.pmocId)).toEqual([]);
+  }, 90_000);
 });

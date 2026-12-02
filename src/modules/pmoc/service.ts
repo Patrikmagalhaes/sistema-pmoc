@@ -65,6 +65,8 @@ import {
   incluirNovaSchema,
   type MudancaNoPlano,
   mudancaNoPlanoSchema,
+  observacaoSchema,
+  type RegistrarObservacaoInput,
 } from "./schemas";
 
 /** Erro de regra do módulo; `codigo` é estável e `campo` leva a mensagem ao campo (UF-02). */
@@ -450,6 +452,10 @@ export interface PmocCompleto extends repo.Pmoc {
   planoAlterado: boolean;
   /** Aba "Versões e assinaturas", da mais nova para a mais antiga (vazia em `RASCUNHO`). */
   versoes: repo.VersaoDoPmoc[];
+  /** Notas de acompanhamento (RN-133), da mais nova para a mais antiga. Só para o ADM. */
+  observacoes: repo.ObservacaoDoPmoc[];
+  /** "Registrar observação": ADM, versão atual `AGUARDANDO_ASSINATURA`, PMOC não `HISTORICO`. */
+  podeRegistrarObservacao: boolean;
 }
 
 /**
@@ -468,14 +474,18 @@ export async function obterPmoc(
     if (ctx.role !== "ADM" && !p.emitidoAlgumaVez) return null;
 
     const rascunho = p.situacao === "RASCUNHO";
-    const [plano, tipos, equipamentos, versoes, gravadas, retrato] = await Promise.all([
-      repo.listarPlano(tx, p.id),
-      repo.tiposDoPlano(tx, p.id, p.localId),
-      repo.equipamentosAtivos(tx, p.localId),
-      repo.listarVersoes(tx, p.id),
-      rascunho ? Promise.resolve([]) : ocorrenciasDoPmocNaTransacao(tx, p.id),
-      rascunho ? Promise.resolve(null) : repo.planoDaVersaoAtual(tx, p.id),
-    ]);
+    const adm = can(ctx, "pmoc.emitir");
+    const [plano, tipos, equipamentos, versoes, gravadas, retrato, observacoes] = await Promise.all(
+      [
+        repo.listarPlano(tx, p.id),
+        repo.tiposDoPlano(tx, p.id, p.localId),
+        repo.equipamentosAtivos(tx, p.localId),
+        repo.listarVersoes(tx, p.id),
+        rascunho ? Promise.resolve([]) : ocorrenciasDoPmocNaTransacao(tx, p.id),
+        rascunho ? Promise.resolve(null) : repo.planoDaVersaoAtual(tx, p.id),
+        adm && !rascunho ? repo.observacoesDoPmoc(tx, p.id) : Promise.resolve([]),
+      ],
+    );
     const disponiveis = await repo.modelosDisponiveis(
       tx,
       p.id,
@@ -511,7 +521,48 @@ export async function obterPmoc(
         retrato !== null &&
         planoAlteradoDesdeAVersao(retrato, planoComparavel(plano, equipamentos)),
       versoes,
+      observacoes,
+      podeRegistrarObservacao:
+        adm &&
+        aceitaObservacao(
+          p,
+          versoes.find((v) => v.atual),
+        ),
     };
+  });
+}
+
+/**
+ * RN-133 / TL-120: a observação vale para a versão atual `AGUARDANDO_ASSINATURA`. PMOC `HISTORICO` é
+ * somente leitura (RN-146), mesmo com a versão ainda sem assinatura.
+ */
+const aceitaObservacao = (p: repo.Pmoc, atual: { situacao: string } | undefined | null) =>
+  p.situacao !== "HISTORICO" && atual?.situacao === "AGUARDANDO_ASSINATURA";
+
+/**
+ * TL-120 "Registrar observação" (RN-133; FL-09): nota do ADM sobre o PMOC que o cliente ainda não
+ * assinou, gravada em `document_follow_up_note` da versão atual. Não muda estado. O ADM nunca assina
+ * pelo cliente (RN-133); a permissão é a do acompanhamento da emissão (`pmoc.emitir`, só ADM).
+ */
+export async function registrarObservacaoDoPmoc(
+  ctx: RequestContext,
+  input: RegistrarObservacaoInput,
+  deps: PmocDeps,
+): Promise<{ ok: true }> {
+  exigir(ctx, "pmoc.emitir");
+  const userId = ctx.userId;
+  if (!userId) throw new ErroPmoc("SEM_PERMISSAO", "Sem permissão para alterar o PMOC.");
+  const e = observacaoSchema.parse(input);
+  if (e.nota === "") throw new ErroPmoc("VALIDACAO", "Escreva a observação.", "nota");
+  return deps.db.withTransaction(ctx, async (tx) => {
+    const p = await repo.buscarPmoc(tx, e.pmocId);
+    if (!p) throw naoEncontrado();
+    const atual = await repo.versaoAtualParaObservacao(tx, p.id);
+    if (!atual || !aceitaObservacao(p, atual)) {
+      throw new ErroPmoc("ESTADO", "O PMOC não está aguardando a assinatura do cliente.");
+    }
+    await repo.inserirObservacao(tx, { versaoId: atual.id, nota: e.nota, userId });
+    return { ok: true as const };
   });
 }
 

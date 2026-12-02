@@ -542,6 +542,53 @@ export async function listarVersoes(tx: Tx, pmocId: string): Promise<VersaoDoPmo
   }));
 }
 
+/** Observação de acompanhamento do PMOC aguardando assinatura (TL-120; RN-133; `document_follow_up_note`). */
+export interface ObservacaoDoPmoc {
+  id: string;
+  versao: number;
+  nota: string;
+  criadaEm: Date;
+  autorNome: string | null;
+}
+
+/** Observações de todas as versões do PMOC, da mais nova para a mais antiga. */
+export async function observacoesDoPmoc(tx: Tx, pmocId: string): Promise<ObservacaoDoPmoc[]> {
+  const r = await tx.execute(sql`SELECT n.id, v.version_number AS versao, n.note AS nota,
+      n.created_at AS "criadaEm", u.name AS "autorNome"
+    FROM document_follow_up_note n
+    JOIN pmoc_version v ON v.id = n.pmoc_version_id
+    LEFT JOIN app_user u ON u.id = n.created_by_user_id
+    WHERE v.pmoc_id = ${pmocId}
+    ORDER BY n.created_at DESC, n.id`);
+  return (r as unknown as ObservacaoDoPmoc[]).map((o) => ({
+    ...o,
+    criadaEm: new Date(o.criadaEm),
+  }));
+}
+
+/**
+ * Versão atual do PMOC com a linha travada em modo compartilhado até o fim da transação: a observação
+ * espera a assinatura do cliente em curso (que trava a versão, E-17.1) e lê o estado já decidido.
+ */
+export async function versaoAtualParaObservacao(
+  tx: Tx,
+  pmocId: string,
+): Promise<{ id: string; situacao: EstadoVersao } | null> {
+  const r = await tx.execute(sql`SELECT id, status AS situacao FROM pmoc_version
+    WHERE pmoc_id = ${pmocId} AND is_current FOR SHARE`);
+  return (r[0] as { id: string; situacao: EstadoVersao } | undefined) ?? null;
+}
+
+/** RN-133: observação do ADM sobre o PMOC aguardando assinatura. Não muda estado. */
+export async function inserirObservacao(
+  tx: Tx,
+  o: { versaoId: string; nota: string; userId: string },
+): Promise<void> {
+  await tx.execute(sql`INSERT INTO document_follow_up_note (document_type, pmoc_version_id, note,
+      created_by_user_id)
+    VALUES ('PMOC_VERSAO', ${o.versaoId}, ${o.nota}, ${o.userId})`);
+}
+
 /**
  * FL-09 passo 4: o plano como está no retrato da versão atual (`{atividade}:{periodicidade}` e os
  * equipamentos), para comparar com o de hoje. `null` sem versão emitida.

@@ -74,6 +74,16 @@ export const mudancaNoPlanoSchema = z.discriminatedUnion("acao", [
 ]);
 export type MudancaNoPlano = z.input<typeof mudancaNoPlanoSchema>;
 
+/** Mesmo limite da observação do relatório (TL-133). */
+export const OBSERVACAO_MAX = 2000;
+
+/** TL-120 "Registrar observação" (RN-133). Em branco é recusada no serviço. */
+export const observacaoSchema = z.object({
+  pmocId: id,
+  nota: z.string().trim().max(OBSERVACAO_MAX, `Até ${OBSERVACAO_MAX} caracteres.`),
+});
+export type RegistrarObservacaoInput = z.input<typeof observacaoSchema>;
+
 /** TL-121 "Emitir" (RN-009): o `row_version` do PMOC que a tela mostrou (UF-07). */
 export const emitirSchema = z.object({ pmocId: id, rowVersion: z.number().int() });
 export type EmitirPmocInput = z.input<typeof emitirSchema>;

@@ -67,6 +67,7 @@ export type {
   EstadoPmoc,
   EstadoVersao,
   ModeloDisponivel,
+  ObservacaoDoPmoc,
   Pmoc,
   PmocDoPortal,
   PmocSemAssinatura,
@@ -80,8 +81,9 @@ export type {
   EmitirPmocInput,
   IncluirNovaAtividadeInput,
   MudancaNoPlano,
+  RegistrarObservacaoInput,
 } from "./schemas";
-export { MOTIVO_MAX } from "./schemas";
+export { MOTIVO_MAX, OBSERVACAO_MAX } from "./schemas";
 export {
   type AtividadeNoPlano,
   alterarPeriodicidade,
@@ -105,6 +107,7 @@ export {
   type ResultadoRecalculo,
   type ResultadoVerificacao,
   recalcularCronogramaNaTransacao,
+  registrarObservacaoDoPmoc,
   removerAtividadeDoPlano,
   restaurarAtividadeDoPlano,
   type TipoNoPlano,

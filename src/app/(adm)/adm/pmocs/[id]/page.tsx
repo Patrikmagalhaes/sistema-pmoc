@@ -22,6 +22,7 @@ import {
   fichaDoPmoc,
   LEGENDA_FICHA,
   MOTIVO_MAX,
+  OBSERVACAO_MAX,
   obterPmoc,
   type PmocCompleto,
   ROTULO_CELULA,
@@ -31,6 +32,7 @@ import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
 import { gerarFichaAction } from "../actions";
 import { EmitirPmoc } from "./emitir";
+import { ObservacoesDoPmoc } from "./observacoes";
 import { Plano } from "./plano";
 
 export const metadata = { title: "PMOC – Sistema PMOC" };
@@ -168,7 +170,17 @@ export default async function PmocPage({
 
       {aba === "cronograma" && <Cronograma p={p} />}
 
-      {aba === "versoes" && <Versoes versoes={p.versoes} />}
+      {aba === "versoes" && (
+        <div className="flex flex-col gap-6">
+          <Versoes versoes={p.versoes} />
+          <ObservacoesDoPmoc
+            pmocId={p.id}
+            podeRegistrar={p.podeRegistrarObservacao}
+            observacoes={p.observacoes.map((o) => ({ ...o, criadaEm: o.criadaEm.toISOString() }))}
+            max={OBSERVACAO_MAX}
+          />
+        </div>
+      )}
       {aba === "ficha" &&
         (p.situacao === "RASCUNHO" || !ficha ? (
           <Card>
