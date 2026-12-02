@@ -86,3 +86,18 @@ test("TL-140: registra o pedido, exporta os dados com a senha e conclui", async 
   await expect(linha.getByText("Concluído")).toBeVisible();
   await expect(linha.getByText("Dados enviados por e-mail ao titular.")).toBeVisible();
 });
+
+test("LG-50 / GL-30: política e termo abrem sem login, com o aviso de rascunho, a partir do login", async ({
+  page,
+}) => {
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Política de privacidade" }).click();
+  await expect(page).toHaveURL(/\/privacidade$/);
+  await expect(page.getByRole("heading", { name: "Política de privacidade" })).toBeVisible();
+  await expect(page.getByText(/Rascunho em revisão/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Seus direitos" })).toBeVisible();
+  await page.getByRole("link", { name: "Termo de uso" }).click();
+  await expect(page).toHaveURL(/\/termos$/);
+  await expect(page.getByRole("heading", { name: "Termo de uso" })).toBeVisible();
+  await expect(page.getByText(/Rascunho em revisão/)).toBeVisible();
+});

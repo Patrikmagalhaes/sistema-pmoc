@@ -711,6 +711,8 @@ IDs: `TL-0xx` comuns, `TL-1xx` ADM (web), `TL-2xx` técnico (PWA), `TL-3xx` clie
 | TL-004 | Configurar segundo fator | ADM | web | `/conta/segundo-fator` | FL-01 | Ativar o TOTP obrigatório (§4.5) |
 | TL-005 | Minha conta | todos | web/PWA | `/conta` | FL-01 | Dados, senha, sessões, LGPD (§4.5) |
 | TL-007 | Verificar documento | pública | web | `/verificar/{codigo}` | — | Conferir PDF pelo código (§4.5) |
+| TL-008 | Política de privacidade | pública | web | `/privacidade` | — | Rascunho [A VALIDAR – advogado] (§4.5; LG-50) |
+| TL-009 | Termo de uso | pública | web | `/termos` | — | Rascunho [A VALIDAR – advogado] (§4.5; LG-50) |
 | TL-140 | Pedidos de titular | ADM | web | `/adm/lgpd` | — | Registrar pedidos LGPD (§4.5) |
 | TL-206 | Comprovante de visita | TECNICO | PWA | `/tecnico/visitas/{id}/comprovante` | FL-11 | Assinatura do responsável no local (§4.5) |
 | TL-207 | Envios pendentes | TECNICO | PWA | `/tecnico/envios` | FL-11 | Ver fila e sincronizar (§4.5) |
@@ -1925,6 +1927,11 @@ Sem nome de pessoa nem dado do cliente (INT-14). Upload do PDF para conferir: de
 | Não encontrado | "Código não encontrado. Confira o código impresso no rodapé do documento." (mesma mensagem para código mal formado). |
 | Limite | Mais de 30 consultas por hora do mesmo IP: "Muitas consultas. Tente de novo mais tarde." (429; `rate_limit_counter`). |
 | Erro | Padrão §1.2. |
+
+#### TL-008 – Política de privacidade e TL-009 – Termo de uso (públicas)
+- **Origem:** decisão do usuário de 02/12/2026 (Etapa 10): páginas no próprio sistema, com rascunho montado do doc 06 §2 e aviso visível, até a revisão do texto (06 LG-50, GL-30; RNF-05.4). **Rotas:** `/privacidade` e `/termos`. **Permissão:** pública, sem login.
+- **Conteúdo:** `src/lib/textos-legais.ts` (versão "Rascunho de 02/12/2026"). Política: quem trata os dados, quais dados e para quê (inventário da 06 §2.2), bases legais, fornecedores e países (06 §2.8, LG-42), guarda (nada eliminado automaticamente; cópias de segurança de 30 dias e 12 meses, LG-17), direitos do titular com o canal `PRIVACIDADE_EMAIL` (LG-25), segurança e cookies. Termo: o sistema, acesso, assinatura eletrônica no portal, uso permitido, disponibilidade, dados pessoais e alterações. **Todo o texto é [A VALIDAR – advogado]** e a página mostra "Rascunho em revisão: este texto ainda não foi revisado juridicamente e pode mudar." Mudar o texto = mudar o arquivo e a versão.
+- **Links** "Política de privacidade" e "Termo de uso": abaixo do cartão de todas as telas de autenticação (T-AUTH), no rodapé do ADM, num rodapé do portal (com "Privacidade: {e-mail}" quando o canal existe, LG-25) e na seção "Seus dados (LGPD)" de Minha conta (TL-005, também no app do técnico).
 
 #### TL-207 – Envios pendentes (técnico)
 - **Objetivo:** mostrar o que ainda não chegou ao servidor e permitir sincronizar (OF-06, PW-03; decisão R2 1.1 b). **Rota:** `/tecnico/envios`. **Acesso:** contador global de pendências no cabeçalho do PWA. **Permissão:** técnico.

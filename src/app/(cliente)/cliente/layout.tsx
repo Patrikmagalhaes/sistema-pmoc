@@ -5,6 +5,7 @@ import { cabecalhoDoPortal } from "@/modules/clientes";
 import { contarNaoLidas } from "@/modules/notificacoes";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
+import { getEnv } from "@/server/env";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
       nome={s.usuario.nome}
       perfil={ROTULO_PERFIL.CLIENTE}
       naoLidas={naoLidas}
+      canal={getEnv().PRIVACIDADE_EMAIL ?? null}
     >
       {children}
     </PortalShell>

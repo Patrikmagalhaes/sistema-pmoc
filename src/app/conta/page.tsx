@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Area } from "@/components/area";
 import { AdmShell } from "@/components/layout/adm-shell";
+import { LinksLegais } from "@/components/textos-legais";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Page, PageHeader } from "@/components/ui/page-header";
@@ -89,6 +90,7 @@ export default async function MinhaContaPage() {
               "fale com o administrador do sistema."
             )}
           </p>
+          <LinksLegais />
         </div>
       </Card>
     </Page>

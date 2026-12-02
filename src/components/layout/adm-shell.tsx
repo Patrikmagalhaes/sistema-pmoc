@@ -15,6 +15,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { Logo } from "@/components/brand/logo";
+import { LinksLegais } from "@/components/textos-legais";
 import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { VERSAO_APP } from "@/lib/versao-app";
@@ -221,8 +222,11 @@ export function AdmShell({
           {children}
         </main>
 
-        <footer className="flex h-10 items-center px-4 text-caption text-text-muted md:px-6 lg:px-8">
-          {APP_NAME} · versão {VERSAO_APP}
+        <footer className="flex min-h-10 flex-wrap items-center gap-x-4 px-4 text-caption text-text-muted md:px-6 lg:px-8">
+          <span>
+            {APP_NAME} · versão {VERSAO_APP}
+          </span>
+          <LinksLegais />
         </footer>
       </div>
     </div>

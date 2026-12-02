@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Logo } from "@/components/brand/logo";
+import { LinksLegais } from "@/components/textos-legais";
 import { cn } from "@/lib/cn";
 
 /**
@@ -30,6 +31,8 @@ export function AuthCard({
         {descricao && <p className="mt-2 text-body text-text-muted">{descricao}</p>}
         <div className="mt-6 flex flex-col gap-4">{children}</div>
       </div>
+      {/* 06 LG-50 / GL-30: política e termo acessíveis no login. */}
+      <LinksLegais />
     </main>
   );
 }

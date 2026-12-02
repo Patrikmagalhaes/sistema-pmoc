@@ -12,6 +12,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 import { Logo } from "@/components/brand/logo";
+import { LinksLegais } from "@/components/textos-legais";
 import { APP_NAME } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { Sino } from "./sino";
@@ -84,6 +85,7 @@ export function PortalShell({
   nome,
   perfil,
   naoLidas,
+  canal = null,
   children,
 }: {
   cliente: string;
@@ -91,6 +93,8 @@ export function PortalShell({
   nome: string;
   perfil: string;
   naoLidas: number;
+  /** LG-25: e-mail do canal do titular, quando configurado. */
+  canal?: string | null;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -215,10 +219,15 @@ export function PortalShell({
       <main
         id="conteudo"
         tabIndex={-1}
-        className="mx-auto w-full max-w-content-portal flex-1 px-4 py-6 pb-24 outline-none md:pb-6"
+        className="mx-auto w-full max-w-content-portal flex-1 px-4 py-6 outline-none"
       >
         {children}
       </main>
+
+      {/* 06 LG-50 e LG-25: política, termo e canal do titular no rodapé do portal. */}
+      <footer className="mx-auto w-full max-w-content-portal px-4 pb-24 text-caption md:pb-6">
+        <LinksLegais canal={canal} />
+      </footer>
 
       <PeloLocal locais={locais}>{barraInferior}</PeloLocal>
     </div>
