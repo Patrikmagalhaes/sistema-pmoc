@@ -38,6 +38,13 @@ export {
 } from "./domain/ia";
 export { DIAS_AGUARDANDO_ASSINATURA, diasAguardando } from "./domain/painel";
 export {
+  type FiltrosDeRelatorioNoPortal,
+  type RelatorioNoPortal,
+  relatorioDoPortal,
+  relatoriosDoPortal,
+  type VersaoDoRelatorioNoPortal,
+} from "./portal";
+export {
   type CodigoErroRelatorio,
   criarNovaVersaoDoRelatorio,
   ErroRelatorio,
@@ -59,11 +66,15 @@ export {
   salvarTexto,
 } from "./relatorio";
 export type {
+  CabecalhoNoPortal,
+  EstadoNoPortal,
   ObservacaoDeAcompanhamento,
   RegistradaSemRelatorio,
   RelatorioAguardando,
+  RelatorioDoPortal,
   VersaoAtual,
   VersaoDaLista,
+  VersaoNoPortal,
 } from "./repo";
 export {
   criarRascunhoNaTransacao,

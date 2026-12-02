@@ -39,3 +39,10 @@ export async function buscarArquivo(tx: Tx, id: string): Promise<Arquivo | null>
     FROM stored_file WHERE id = ${id}`);
   return (r[0] as Arquivo | undefined) ?? null;
 }
+
+/** O arquivo é o PDF de uma versão enviada do relatório (aguardando ou assinada; RN-129, DFT-16). */
+export async function pdfDeRelatorioEnviado(tx: Tx, arquivoId: string): Promise<boolean> {
+  const r = await tx.execute(sql`SELECT 1 FROM visit_report_version
+    WHERE pdf_file_id = ${arquivoId} AND status IN ('AGUARDANDO_ASSINATURA', 'ASSINADO_CLIENTE')`);
+  return r.length > 0;
+}

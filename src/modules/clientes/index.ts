@@ -27,6 +27,7 @@ export {
   type ClienteCompleto,
   type ClientesDeps,
   type ContratoCompleto,
+  cabecalhoDoPortal,
   cancelarContrato,
   confirmarRenovacao,
   criarCliente,

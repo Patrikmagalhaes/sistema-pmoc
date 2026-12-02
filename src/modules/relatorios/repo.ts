@@ -562,3 +562,130 @@ export async function versaoPorCodigo(tx: Tx, codigo: string): Promise<VersaoPor
       }
     : null;
 }
+
+// ---------------------------------------------------------------- portal do cliente (Etapa 9)
+
+export type EstadoNoPortal = "AGUARDANDO_ASSINATURA" | "ASSINADO_CLIENTE";
+
+export interface RelatorioDoPortal {
+  /** `visit_report.id` (rota da TL-305). */
+  id: string;
+  visitaId: string;
+  dataDaVisita: string;
+  localNome: string;
+  /** Técnico executor (app_nomes_da_visita, 0023). */
+  tecnico: string | null;
+  /** Versão enviada mais recente (DFT-16: a retirada some até ser reenviada). */
+  versaoId: string;
+  versao: number;
+  estado: EstadoNoPortal;
+  assinadoPor: string | null;
+  assinadoEm: Date | null;
+}
+
+/** Última versão enviada de cada relatório (aguardando ou assinada). */
+const VISIVEIS = sql`SELECT DISTINCT ON (rv.visit_report_id) rv.visit_report_id, rv.id,
+    rv.version_number, rv.status
+  FROM visit_report_version rv
+  WHERE rv.status IN ('AGUARDANDO_ASSINATURA', 'ASSINADO_CLIENTE')
+  ORDER BY rv.visit_report_id, rv.version_number DESC`;
+
+/**
+ * TL-304 e os blocos da TL-300 (RF-27, RF-32.3; CA-27.1): relatórios com versão enviada do cliente da
+ * requisição (a RLS limita, RN-161), por local, período (data da visita) e estado.
+ */
+export async function relatoriosDoPortal(
+  tx: Tx,
+  f: {
+    localId: string | null;
+    de: string | null;
+    ate: string | null;
+    estado: EstadoNoPortal | null;
+    limite: number;
+    deslocamento: number;
+  },
+): Promise<{ total: number; linhas: RelatorioDoPortal[] }> {
+  const filtro = sql`v.deleted_at IS NULL
+    ${f.localId ? sql`AND v.site_id = ${f.localId}` : sql``}
+    ${f.de ? sql`AND v.execution_date >= ${f.de}` : sql``}
+    ${f.ate ? sql`AND v.execution_date <= ${f.ate}` : sql``}
+    ${f.estado ? sql`AND vis.status = ${f.estado}` : sql``}`;
+  const base = sql`FROM visit_report r
+    JOIN (${VISIVEIS}) vis ON vis.visit_report_id = r.id
+    JOIN visit v ON v.id = r.visit_id
+    JOIN site s ON s.id = v.site_id`;
+  const [t] = (await tx.execute(
+    sql`SELECT count(*)::int AS total ${base} WHERE ${filtro}`,
+  )) as unknown as { total: number }[];
+  const linhas = (await tx.execute(sql`SELECT r.id, v.id AS "visitaId",
+      v.execution_date::text AS "dataDaVisita", s.name AS "localNome",
+      coalesce(n.executor, n.tecnico) AS tecnico, vis.id AS "versaoId",
+      vis.version_number AS versao, vis.status AS estado,
+      ds.signer_name AS "assinadoPor", ds.signed_at AS "assinadoEm"
+    ${base}
+    LEFT JOIN LATERAL app_nomes_da_visita(v.id) n ON true
+    LEFT JOIN document_signature ds ON ds.visit_report_version_id = vis.id
+    WHERE ${filtro}
+    ORDER BY v.execution_date DESC, r.id
+    LIMIT ${f.limite} OFFSET ${f.deslocamento}`)) as unknown as RelatorioDoPortal[];
+  return { total: t?.total ?? 0, linhas };
+}
+
+export interface CabecalhoNoPortal {
+  id: string;
+  visitaId: string;
+  dataDaVisita: string;
+  horario: string | null;
+  localNome: string;
+  localCodigo: string;
+  tecnico: string | null;
+  /** A versão atual foi retirada pelo ADM e não há versão enviada depois (E-17.2; DFT-16). */
+  retirado: boolean;
+}
+
+/** Cabeçalho da TL-305; `null` se o relatório nunca foi enviado (ou é de outro cliente, RN-162). */
+export async function cabecalhoNoPortal(
+  tx: Tx,
+  relatorioId: string,
+): Promise<CabecalhoNoPortal | null> {
+  const r = await tx.execute(sql`SELECT r.id, v.id AS "visitaId",
+      v.execution_date::text AS "dataDaVisita", to_char(v.scheduled_time, 'HH24:MI') AS horario,
+      s.name AS "localNome", s.code AS "localCodigo", coalesce(n.executor, n.tecnico) AS tecnico,
+      (cur.status = 'RASCUNHO' AND cur.withdrawn_at IS NOT NULL) AS retirado
+    FROM visit_report r
+    JOIN visit v ON v.id = r.visit_id AND v.deleted_at IS NULL
+    JOIN site s ON s.id = v.site_id
+    JOIN visit_report_version cur ON cur.visit_report_id = r.id AND cur.is_current
+    LEFT JOIN LATERAL app_nomes_da_visita(v.id) n ON true
+    WHERE r.id = ${relatorioId}
+      AND (cur.withdrawn_at IS NOT NULL OR EXISTS (SELECT 1 FROM visit_report_version x
+        WHERE x.visit_report_id = r.id AND x.status IN ('AGUARDANDO_ASSINATURA', 'ASSINADO_CLIENTE')))`);
+  return (r[0] as CabecalhoNoPortal | undefined) ?? null;
+}
+
+export interface VersaoNoPortal {
+  id: string;
+  numero: number;
+  estado: EstadoNoPortal;
+  atual: boolean;
+  enviadoEm: Date;
+  pdfArquivoId: string;
+  pdfSha256: string;
+  pdfAssinadoArquivoId: string | null;
+  codigo: string;
+  assinadoPor: string | null;
+  assinadoEm: Date | null;
+}
+
+/** TL-305: versões enviadas, da mais nova (a retirada não entra, DFT-16). */
+export async function versoesNoPortal(tx: Tx, relatorioId: string): Promise<VersaoNoPortal[]> {
+  return (await tx.execute(sql`SELECT rv.id, rv.version_number AS numero, rv.status AS estado,
+      rv.is_current AS atual, rv.sent_at AS "enviadoEm", rv.pdf_file_id AS "pdfArquivoId",
+      rv.pdf_sha256 AS "pdfSha256", rv.client_signed_pdf_file_id AS "pdfAssinadoArquivoId",
+      rv.verification_code AS codigo, ds.signer_name AS "assinadoPor", ds.signed_at AS "assinadoEm"
+    FROM visit_report_version rv
+    LEFT JOIN document_signature ds ON ds.visit_report_version_id = rv.id
+    WHERE rv.visit_report_id = ${relatorioId}
+      AND rv.status IN ('AGUARDANDO_ASSINATURA', 'ASSINADO_CLIENTE')
+    ORDER BY rv.version_number DESC`)) as unknown as VersaoNoPortal[];
+}

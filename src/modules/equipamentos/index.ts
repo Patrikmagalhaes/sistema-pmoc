@@ -5,7 +5,13 @@ export {
   UNIDADE_MAX,
   UNIDADE_PADRAO,
 } from "./domain/equipamento";
-export type { Equipamento, LinhaEquipamento, OpcaoGrupo, OpcaoTipo } from "./repo";
+export type {
+  Equipamento,
+  EquipamentoDoPortal,
+  LinhaEquipamento,
+  OpcaoGrupo,
+  OpcaoTipo,
+} from "./repo";
 export type { AtualizarEquipamentoInput, CriarEquipamentoInput } from "./schemas";
 export {
   alterarSituacaoEquipamento,
@@ -15,6 +21,7 @@ export {
   type EquipamentosDeps,
   type EquipamentosDoLocal,
   ErroEquipamentos,
+  equipamentosDoPortal,
   excluirEquipamento,
   listarEquipamentosDoLocal,
   type NovoEquipamento,

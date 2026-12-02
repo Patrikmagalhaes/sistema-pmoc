@@ -227,16 +227,23 @@ export async function confirmarEnvioAutorizadoNaTransacao(
  * - `LOGO_EMPRESA`: quem gerencia a empresa (RF-03).
  * - `PMOC_PDF`: ADM e o próprio cliente (RN-163); o técnico não vê o PMOC (RN-166). Só existe para PMOC
  *   emitido (RN-009), então RN-147 já vale.
- * - `RELATORIO_PDF`: Etapa 8, só o ADM (TL-133, lista de versões). O técnico baixa o da versão atual pela
- *   rota do app (`/api/sync/v1/relatorio/pdf`); o cliente, pelo portal na Etapa 9, que confere também
- *   que a versão está enviada (o PDF de versão retirada não é do cliente, RN-129).
+ * - `RELATORIO_PDF`: o ADM (TL-133, lista de versões) e o próprio cliente (TL-305, Etapa 9), este só
+ *   quando o arquivo é o PDF de uma versão enviada (o de versão retirada não é do cliente, RN-129;
+ *   DFT-16). O técnico baixa o da versão atual pela rota do app (`/api/sync/v1/relatorio/pdf`).
+ * - `*_ASSINADO_CLIENTE`: PDF final com as evidências (RN-125); ADM e o próprio cliente (RN-163, CA-27.2).
+ * - `COMPROVANTE_PDF`: ADM (TL-131) e o próprio cliente (TL-301 aba Realizadas; AF-10).
  */
-const LEITURA: Readonly<Record<string, "empresa.gerenciar" | "pmoc.ler" | "visita.gerenciar">> = {
+const LEITURA: Readonly<
+  Record<string, "empresa.gerenciar" | "pmoc.ler" | "visita.gerenciar" | "visita.ler">
+> = {
   LOGO_EMPRESA: "empresa.gerenciar",
   PMOC_PDF: "pmoc.ler",
+  PMOC_PDF_ASSINADO_CLIENTE: "pmoc.ler",
   /** Etapa 7: o ADM vê as fotos no TL-132; o cliente, no relatório (Etapa 8/9). */
   FOTO: "visita.gerenciar",
-  RELATORIO_PDF: "visita.gerenciar",
+  RELATORIO_PDF: "visita.ler",
+  RELATORIO_PDF_ASSINADO_CLIENTE: "visita.ler",
+  COMPROVANTE_PDF: "visita.ler",
 };
 
 /**
@@ -249,9 +256,19 @@ export async function lerArquivo(
   deps: ArquivosDeps,
 ): Promise<{ mime: string; bytes: Buffer } | null> {
   if (!ehUuid(id)) return null;
-  const a = await deps.db.withTransaction(ctx, (tx) => repo.buscarArquivo(tx, id));
+  const a = await deps.db.withTransaction(ctx, async (tx) => {
+    const f = await repo.buscarArquivo(tx, id);
+    // RN-129 / DFT-16: o cliente só baixa o PDF de versão enviada do relatório.
+    if (f?.kind === "RELATORIO_PDF" && ctx.role === "CLIENTE") {
+      return (await repo.pdfDeRelatorioEnviado(tx, id)) ? f : null;
+    }
+    return f;
+  });
   const acao = a && Object.hasOwn(LEITURA, a.kind) ? LEITURA[a.kind] : undefined;
-  if (!a || !acao || !can(ctx, acao, { clientId: a.clienteId })) return null;
+  // O técnico não baixa por aqui: a "visita.ler" dele depende da visita, que o arquivo não diz.
+  if (!a || !acao || ctx.role === "TECNICO" || !can(ctx, acao, { clientId: a.clienteId })) {
+    return null;
+  }
   const bytes = await deps.armazenamento.ler(a.chave);
   return bytes ? { mime: a.mime, bytes } : null;
 }

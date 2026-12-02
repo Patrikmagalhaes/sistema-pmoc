@@ -15,9 +15,10 @@ describe("FL-19 passo 3: a notificação leva à tela do recurso (doc 04 §4.0)"
     expect(destinoDaNotificacao("TECNICO", "pmoc", ID)).toBeNull();
   });
 
-  it("CLIENTE: visita → cronograma TL-301, PMOC → TL-303", () => {
+  it("CLIENTE: visita → cronograma TL-301, PMOC → TL-303, relatório → TL-305 (RN-104)", () => {
     expect(destinoDaNotificacao("CLIENTE", "visit", ID)).toBe("/cliente/visitas");
     expect(destinoDaNotificacao("CLIENTE", "pmoc", ID)).toBe(`/cliente/pmocs/${ID}`);
+    expect(destinoDaNotificacao("CLIENTE", "visit_report", ID)).toBe(`/cliente/relatorios/${ID}`);
     expect(destinoDaNotificacao("CLIENTE", "site", ID)).toBeNull();
   });
 

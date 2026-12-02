@@ -48,15 +48,23 @@ export {
   ROTULO_SITUACAO_VERIFICADA,
   type SituacaoVerificada,
 } from "./domain/verificacao";
+export {
+  type PmocNoPortal,
+  pmocDoPortal,
+  pmocsDoPortal,
+  type VersaoDoPmocNoPortal,
+} from "./portal";
 export type {
   AtividadePlano,
   EstadoPmoc,
   EstadoVersao,
   ModeloDisponivel,
   Pmoc,
+  PmocDoPortal,
   PmocSemAssinatura,
   TipoDoPlano,
   VersaoDoPmoc,
+  VersaoDoPortal,
 } from "./repo";
 export type {
   AlterarPeriodicidadeInput,

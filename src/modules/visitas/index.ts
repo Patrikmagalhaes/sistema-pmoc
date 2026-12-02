@@ -23,12 +23,14 @@ export {
   type VisitaDoPmoc,
 } from "./domain/recalculo";
 export type {
+  AbaDoPortal,
   EventoDoHistorico,
   ItemDaVisita,
   LinhaDaAgenda,
   LocalParaAvulsa,
   OcorrenciaParaEscolher,
   VisitaDetalhada,
+  VisitaDoPortal,
   VisitaIniciada,
 } from "./repo";
 export type {
@@ -63,6 +65,7 @@ export {
   type VisitaNaTela,
   type VisitasDeps,
   visitaEmAndamentoDaAtividadeNaTransacao,
+  visitasDoPortal,
   visitasIniciadasComOcorrenciasNaTransacao,
   visitasNaoIniciadasNaTransacao,
 } from "./service";

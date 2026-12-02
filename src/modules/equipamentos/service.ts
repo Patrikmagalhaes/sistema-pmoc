@@ -283,3 +283,16 @@ export async function excluirEquipamento(
     return { localId: e.localId };
   });
 }
+
+/** TL-306 (RF-32.5; FL-16): somente leitura, só o próprio CLIENTE (RN-161). */
+export async function equipamentosDoPortal(
+  ctx: RequestContext,
+  f: { localId: string | null; tipoId: string | null },
+  deps: EquipamentosDeps,
+): Promise<{ linhas: repo.EquipamentoDoPortal[]; tipos: { id: string; nome: string }[] } | null> {
+  if (ctx.role !== "CLIENTE" || !ctx.clientId) return null;
+  if (!can(ctx, "equipamento.ler", { clientId: ctx.clientId })) return null;
+  const tipoId = f.tipoId && ehUuid(f.tipoId) ? f.tipoId : null;
+  const localId = f.localId && ehUuid(f.localId) ? f.localId : null;
+  return deps.db.withTransaction(ctx, (tx) => repo.equipamentosDoPortal(tx, { localId, tipoId }));
+}

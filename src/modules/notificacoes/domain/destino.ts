@@ -1,7 +1,7 @@
 /**
  * Tela de destino de uma notificação (FL-19 passo 3: "navega para a tela do recurso", `entity_type` +
  * `entity_id`), pelas rotas do doc 04 §4.0. Sem destino (ex.: `JOB_FALHOU`), a notificação só é lida.
- * Tela que ainda não existe (técnico, Etapa 6; portal, Etapa 9) cai no 404 da E-19.1.
+ * Recurso que deixou de existir para o usuário cai no 404 da E-19.1.
  */
 export type Perfil = "ADM" | "TECNICO" | "CLIENTE";
 
@@ -22,6 +22,7 @@ export function destinoDaNotificacao(
   }
   if (entidade === "visit") return "/cliente/visitas"; // TL-301 (o portal não tem detalhe de visita)
   if (entidade === "pmoc") return `/cliente/pmocs/${id}`; // TL-303
+  if (entidade === "visit_report") return `/cliente/relatorios/${id}`; // TL-305 (RN-104)
   return null;
 }
 

@@ -714,3 +714,77 @@ export async function pmocsSemAssinatura(
     linhas: r.map((x) => ({ ...x, emitidoEm: new Date(x.emitidoEm).toISOString() })),
   };
 }
+
+// ---------------------------------------------------------------- portal do cliente (Etapa 9)
+
+export interface PmocDoPortal {
+  id: string;
+  /** `EMITIDO`, `ASSINADO_CLIENTE` ou `HISTORICO` (RN-147: nunca `RASCUNHO`). */
+  estado: EstadoPmoc;
+  localNome: string;
+  localCodigo: string;
+  inicio: string;
+  fim: string;
+  versaoId: string;
+  versaoAtual: number;
+  estadoDaVersao: EstadoVersao;
+  assinadoPor: string | null;
+  assinadoEm: Date | null;
+}
+
+const SELECT_PMOC_DO_PORTAL = sql`SELECT p.id, p.status AS estado, s.name AS "localNome",
+    s.code AS "localCodigo", c.start_date::text AS inicio, c.end_date::text AS fim,
+    pv.id AS "versaoId", pv.version_number AS "versaoAtual", pv.status AS "estadoDaVersao",
+    ds.signer_name AS "assinadoPor", ds.signed_at AS "assinadoEm"
+  FROM pmoc p
+  JOIN contract c ON c.id = p.contract_id
+  JOIN site s ON s.id = c.site_id
+  JOIN pmoc_version pv ON pv.pmoc_id = p.id AND pv.is_current
+  LEFT JOIN document_signature ds ON ds.pmoc_version_id = pv.id`;
+
+/**
+ * TL-302 / TL-300 (RF-32.2; RN-147, RN-163): PMOCs com versão emitida do cliente da requisição (a RLS
+ * limita, RN-161). O `HISTORICO` que nunca foi emitido não tem versão e fica de fora pelo `JOIN`.
+ */
+export async function pmocsDoPortal(
+  tx: Tx,
+  f: { localId: string | null; soAguardando: boolean },
+): Promise<PmocDoPortal[]> {
+  return (await tx.execute(sql`${SELECT_PMOC_DO_PORTAL}
+    WHERE p.deleted_at IS NULL AND p.status <> 'RASCUNHO'
+      ${f.localId ? sql`AND c.site_id = ${f.localId}` : sql``}
+      ${f.soAguardando ? sql`AND p.status = 'EMITIDO' AND pv.status = 'AGUARDANDO_ASSINATURA'` : sql``}
+    ORDER BY (p.status = 'HISTORICO'), c.start_date DESC, lower(s.name), p.id`)) as unknown as PmocDoPortal[];
+}
+
+export async function pmocDoPortal(tx: Tx, pmocId: string): Promise<PmocDoPortal | null> {
+  const r = await tx.execute(sql`${SELECT_PMOC_DO_PORTAL}
+    WHERE p.id = ${pmocId} AND p.deleted_at IS NULL AND p.status <> 'RASCUNHO'`);
+  return (r[0] as PmocDoPortal | undefined) ?? null;
+}
+
+export interface VersaoDoPortal {
+  id: string;
+  numero: number;
+  estado: EstadoVersao;
+  atual: boolean;
+  emitidoEm: Date;
+  pdfArquivoId: string;
+  pdfSha256: string;
+  pdfAssinadoArquivoId: string | null;
+  codigo: string;
+  assinadoPor: string | null;
+  assinadoEm: Date | null;
+}
+
+/** TL-303: todas as versões, da mais nova (RN-163, RN-186, VP-4). */
+export async function versoesDoPortal(tx: Tx, pmocId: string): Promise<VersaoDoPortal[]> {
+  return (await tx.execute(sql`SELECT pv.id, pv.version_number AS numero, pv.status AS estado,
+      pv.is_current AS atual, pv.issued_at AS "emitidoEm", pv.pdf_file_id AS "pdfArquivoId",
+      pv.pdf_sha256 AS "pdfSha256", pv.client_signed_pdf_file_id AS "pdfAssinadoArquivoId",
+      pv.verification_code AS codigo, ds.signer_name AS "assinadoPor", ds.signed_at AS "assinadoEm"
+    FROM pmoc_version pv
+    LEFT JOIN document_signature ds ON ds.pmoc_version_id = pv.id
+    WHERE pv.pmoc_id = ${pmocId}
+    ORDER BY pv.version_number DESC`)) as unknown as VersaoDoPortal[];
+}

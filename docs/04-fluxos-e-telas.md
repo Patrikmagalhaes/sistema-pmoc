@@ -1775,6 +1775,15 @@ Evidências gravadas pelo servidor, sem campo na tela: data/hora com fuso, IP, u
 | Erro | E-17.1 a E-17.3, E-17.6. |
 | Concluído | Fecha e a tela de origem mostra o estado "Assinado". |
 
+**Implementação (Etapa 9), TL-300 a TL-307:**
+- Moldura (`src/components/layout/portal-shell.tsx`, doc 08 §4.1.2): menu em linha ≥ md e barra inferior de 5 itens < md; o seletor de local só aparece com mais de um local, fica na URL (`?local=`) e acompanha os itens do menu; trocar de local num detalhe (TL-303, TL-305) volta para a lista da seção.
+- Leituras só do `CLIENTE` (ADM e técnico recebem `null`): `cabecalhoDoPortal` (`clientes`), `visitasDoPortal` (`visitas`), `pmocsDoPortal`/`pmocDoPortal` (`pmoc`), `relatoriosDoPortal`/`relatorioDoPortal` (`relatorios`) e `equipamentosDoPortal` (`equipamentos`). O nome do técnico (TL-300, TL-301, TL-304, TL-305) vem de `app_nomes_da_visita` (migração 0023), porque a RLS de `app_user` esconde do cliente os usuários da empresa; na aba Realizadas e nos relatórios, é o executor.
+- TL-301: a coluna "Relatório" leva à TL-305 quando há versão enviada (senão "Em preparação") e a coluna "Comprovante" baixa o PDF do comprovante (AF-10). Lista paginada em 20 (UI).
+- TL-303/TL-305: o visualizador é um `<object>` com o PDF (≥ md); no celular, aviso para usar "Baixar PDF". O PDF exibido é o final assinado pelo cliente quando houver, senão o enviado (CA-27.2). TL-305 mostra a versão enviada mais recente e as anteriores assinadas; com a versão atual retirada, a E-17.2 em `Alert` (DFT-16).
+- TL-307 (`assinar.tsx` + `assinarDocumentoAction`): E-17.1 a E-17.4 recarregam a tela de origem; o IP vem da sessão e o user-agent do cabeçalho, nunca da tela (RN-125). Serviço `assinarDocumento` (módulo `assinaturas`; 05 ADR-08).
+- Downloads (`/api/arquivos/:id`): o cliente baixa `PMOC_PDF`, `PMOC_PDF_ASSINADO_CLIENTE`, `RELATORIO_PDF_ASSINADO_CLIENTE`, `COMPROVANTE_PDF` e `RELATORIO_PDF`, este só de versão enviada (o PDF retirado deixa de ser baixado, RN-129). O técnico não baixa por essa rota.
+- A notificação "Relatório aguardando assinatura" (RN-104) abre a TL-305.
+
 ---
 
 ### 4.5 Telas decididas em 21/10/2026 (rodada 2), detalhadas em 27/10/2026 (AF-09)

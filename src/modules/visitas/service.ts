@@ -648,3 +648,21 @@ export async function listarAgendaDoMes(
     })),
   };
 }
+
+/** TL-300 / TL-301 (RF-32.1; FL-16): somente leitura, só o próprio CLIENTE (RN-161; CA-32.2). */
+export async function visitasDoPortal(
+  ctx: RequestContext,
+  f: { aba: repo.AbaDoPortal; localId: string | null; pagina: number; porPagina: number },
+  deps: VisitasDeps,
+): Promise<{ total: number; linhas: repo.VisitaDoPortal[] } | null> {
+  if (ctx.role !== "CLIENTE" || !ctx.clientId) return null;
+  if (!can(ctx, "visita.ler", { clientId: ctx.clientId })) return null;
+  return deps.db.withTransaction(ctx, (tx) =>
+    repo.visitasDoPortal(tx, {
+      aba: f.aba,
+      localId: f.localId,
+      limite: f.porPagina,
+      deslocamento: (f.pagina - 1) * f.porPagina,
+    }),
+  );
+}

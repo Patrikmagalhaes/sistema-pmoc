@@ -244,3 +244,44 @@ export async function excluirEquipamento(
     WHERE id = ${id} AND row_version = ${rowVersion} AND deleted_at IS NULL RETURNING id`);
   return r.length === 1;
 }
+
+export interface EquipamentoDoPortal {
+  id: string;
+  tag: string;
+  tipo: string;
+  grupo: string;
+  ambiente: string;
+  marca: string | null;
+  modelo: string | null;
+  capacidade: string | null;
+  unidade: string | null;
+  localNome: string;
+}
+
+/**
+ * TL-306 (RF-32.5): equipamentos `ATIVO` dos locais vivos do cliente; a RLS limita ao cliente da
+ * requisição (RN-161). Filtros: local do cabeçalho e tipo.
+ */
+export async function equipamentosDoPortal(
+  tx: Tx,
+  f: { localId: string | null; tipoId: string | null },
+): Promise<{ linhas: EquipamentoDoPortal[]; tipos: OpcaoGrupo[] }> {
+  const local = f.localId ? sql`AND e.site_id = ${f.localId}` : sql``;
+  const linhas = (await tx.execute(sql`SELECT e.id, e.tag, t.name AS tipo, g.name AS grupo,
+      e.location_description AS ambiente, e.brand AS marca, e.model AS modelo,
+      e.capacity::text AS capacidade, e.capacity_unit AS unidade, s.name AS "localNome"
+    FROM equipment e
+    JOIN site s ON s.id = e.site_id AND s.deleted_at IS NULL
+    JOIN equipment_type t ON t.id = e.equipment_type_id
+    JOIN equipment_group g ON g.id = e.equipment_group_id
+    WHERE e.deleted_at IS NULL AND e.status = 'ATIVO' ${local}
+      ${f.tipoId ? sql`AND e.equipment_type_id = ${f.tipoId}` : sql``}
+    ORDER BY e.tag`)) as unknown as EquipamentoDoPortal[];
+  const tipos = (await tx.execute(sql`SELECT DISTINCT t.id, t.name AS nome, lower(t.name) AS ordem
+    FROM equipment e
+    JOIN site s ON s.id = e.site_id AND s.deleted_at IS NULL
+    JOIN equipment_type t ON t.id = e.equipment_type_id
+    WHERE e.deleted_at IS NULL AND e.status = 'ATIVO' ${local}
+    ORDER BY ordem, t.id`)) as unknown as (OpcaoGrupo & { ordem: string })[];
+  return { linhas, tipos: tipos.map(({ id, nome }) => ({ id, nome })) };
+}

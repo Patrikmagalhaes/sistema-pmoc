@@ -531,3 +531,14 @@ export async function locaisDoCliente(
     WHERE client_id = ${clienteId} AND deleted_at IS NULL
     ORDER BY lower(name), id`)) as unknown as { id: string; codigo: string; nome: string }[];
 }
+
+/** Cabeçalho do portal (04 §4.4): nome do cliente e os locais vivos dele, para o seletor (Q2). */
+export async function cabecalhoDoPortal(
+  tx: Tx,
+  clienteId: string,
+): Promise<{ nome: string; locais: { id: string; codigo: string; nome: string }[] } | null> {
+  const [c] = (await tx.execute(sql`SELECT coalesce(trade_name, legal_name) AS nome FROM client
+    WHERE id = ${clienteId} AND deleted_at IS NULL`)) as unknown as { nome: string }[];
+  if (!c) return null;
+  return { nome: c.nome, locais: await locaisDoCliente(tx, clienteId) };
+}

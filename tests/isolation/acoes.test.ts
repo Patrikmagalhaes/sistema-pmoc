@@ -39,6 +39,7 @@ import {
   atualizarCliente,
   atualizarContrato,
   atualizarLocal,
+  cabecalhoDoPortal,
   cancelarContrato,
   confirmarRenovacao,
   criarCliente,
@@ -58,6 +59,7 @@ import {
   alterarSituacaoEquipamento,
   atualizarEquipamento,
   criarEquipamento,
+  equipamentosDoPortal,
   excluirEquipamento,
   listarEquipamentosDoLocal,
   obterEquipamento,
@@ -79,6 +81,8 @@ import {
   incluirAtividadeDaBiblioteca,
   incluirAtividadeNova,
   obterPmoc,
+  pmocDoPortal,
+  pmocsDoPortal,
   previaDaMudancaNoPlano,
   removerAtividadeDoPlano,
   restaurarAtividadeDoPlano,
@@ -90,6 +94,8 @@ import {
   gerarTextoComIa,
   previsualizarPdf,
   registrarObservacaoDoRelatorio,
+  relatorioDoPortal,
+  relatoriosDoPortal,
   retirarDeAssinatura,
   salvarTexto,
 } from "../../src/modules/relatorios";
@@ -101,9 +107,17 @@ import {
   incluirPendencias,
   listarAgenda,
   obterVisita,
+  visitasDoPortal,
 } from "../../src/modules/visitas";
 import type { RequestContext } from "../../src/server/context";
-import { appDatabase, clientCtx, ensureSeed, SEED, technicianCtx } from "../integration/helpers";
+import {
+  admCtx,
+  appDatabase,
+  clientCtx,
+  ensureSeed,
+  SEED,
+  technicianCtx,
+} from "../integration/helpers";
 
 const db = appDatabase();
 let owner: postgres.Sql;
@@ -134,7 +148,9 @@ type Caso =
   /** Sem sessão: a autorização é outra (token, código público) e o teste citado a cobre. */
   | { tipo: "SEM_SESSAO"; arquivo: string; teste: string }
   /** Só o técnico, nas próprias visitas (RN-164, RN-165): coberto pelo teste citado. */
-  | { tipo: "VISITA_DO_TECNICO"; arquivo: string; teste: string };
+  | { tipo: "VISITA_DO_TECNICO"; arquivo: string; teste: string }
+  /** Só o usuário do cliente dono do documento (RN-122, RN-162): coberto pelo teste citado. */
+  | { tipo: "DOCUMENTO_DO_CLIENTE"; arquivo: string; teste: string };
 
 /** Chave: caminho em `src/app` sem os grupos de rota `(x)`, mais o nome exportado. */
 const ACTIONS: Record<string, Caso> = {
@@ -371,6 +387,12 @@ const ACTIONS: Record<string, Caso> = {
     arquivo: "tests/integration/notificacoes.test.ts",
     teste: "DFT-13: marcar todas como lidas só alcança as do próprio usuário; filtro Não lidas",
   },
+  // Assinatura do cliente (TL-307; Etapa 9): só o próprio cliente; ADM e técnico, 403; outro cliente, 404
+  "cliente#assinarDocumentoAction": {
+    tipo: "DOCUMENTO_DO_CLIENTE",
+    arquivo: "tests/integration/assinatura.test.ts",
+    teste: "RN-162: usuário de outro cliente recebe 404",
+  },
   // Definir senha (TL-003): sem sessão; o token do link é a autorização
   "senha/definir#definirSenhaAction": {
     tipo: "SEM_SESSAO",
@@ -568,6 +590,22 @@ describe.each([
 // 3. Leitura de outro cliente
 // ---------------------------------------------------------------------------------------------
 
+describe("o portal do cliente (TL-300 a TL-306) é só do CLIENTE: ADM e técnico recebem null", () => {
+  it.each([
+    ["ADM", () => admCtx()],
+    ["TECNICO", technicianCtx],
+  ])("%s", async (_p, ctx) => {
+    const f = { localId: null, de: null, ate: null, estado: null, pagina: 1, porPagina: 5 };
+    expect(await cabecalhoDoPortal(ctx(), d)).toBeNull();
+    expect(await pmocsDoPortal(ctx(), { localId: null }, d)).toBeNull();
+    expect(await relatoriosDoPortal(ctx(), f, d)).toBeNull();
+    expect(
+      await visitasDoPortal(ctx(), { aba: "PROXIMAS", localId: null, pagina: 1, porPagina: 5 }, d),
+    ).toBeNull();
+    expect(await equipamentosDoPortal(ctx(), { localId: null, tipoId: null }, d)).toBeNull();
+  });
+});
+
 describe("CLIENTE A pedindo dado do B recebe null, que a tela devolve como 404 (RN-162)", () => {
   const a = () => clientCtx("A");
   it.each([
@@ -580,6 +618,8 @@ describe("CLIENTE A pedindo dado do B recebe null, que a tela devolve como 404 (
     ["PMOC", () => obterPmoc(a(), S.pmocBId, d)],
     ["visita", () => obterVisita(a(), S.visitBId, d)],
     ["lançamento da visita (TL-132)", () => obterLancamento(a(), S.visitBId, d)],
+    ["PMOC no portal (TL-303)", () => pmocDoPortal(a(), S.pmocBId, d)],
+    ["relatório no portal (TL-305)", () => relatorioDoPortal(a(), S.visitBId, d)],
   ])("%s", async (_o, ler) => {
     expect(await ler()).toBeNull();
   });

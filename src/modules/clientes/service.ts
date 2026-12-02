@@ -565,3 +565,15 @@ export async function listarLocaisDoCliente(
   if (!can(ctx, "cadastro.escrever") || !ehUuid(clienteId)) return [];
   return deps.db.withTransaction(ctx, (tx) => repo.locaisDoCliente(tx, clienteId));
 }
+
+/** Cabeçalho do portal (04 §4.4): nome do cliente e os locais do seletor. Só o próprio CLIENTE (RN-161). */
+export async function cabecalhoDoPortal(
+  ctx: RequestContext,
+  deps: ClientesDeps,
+): Promise<{ nome: string; locais: { id: string; codigo: string; nome: string }[] } | null> {
+  const clienteId = ctx.clientId;
+  if (ctx.role !== "CLIENTE" || !clienteId || !can(ctx, "cadastro.ler", { clientId: clienteId })) {
+    return null;
+  }
+  return deps.db.withTransaction(ctx, (tx) => repo.cabecalhoDoPortal(tx, clienteId));
+}

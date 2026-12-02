@@ -725,3 +725,67 @@ export async function travarNaoIniciadas(tx: Tx, ids: readonly string[]): Promis
     FOR UPDATE`);
   return r.length;
 }
+
+/** Abas da TL-301 (DFT-15): `A_AGENDAR` nunca aparece (sem data). */
+export type AbaDoPortal = "PROXIMAS" | "REALIZADAS" | "CANCELADAS";
+
+export interface VisitaDoPortal {
+  id: string;
+  estado: EstadoVisita;
+  data: string | null;
+  horario: string | null;
+  dataDeExecucao: string | null;
+  mesDeReferencia: string;
+  localNome: string;
+  /** Técnico atribuído; na aba Realizadas, o executor (app_nomes_da_visita, 0023). */
+  tecnico: string | null;
+  /** `visit_report.id` quando há versão enviada (TL-305); `null` sem versão visível (DFT-16). */
+  relatorioId: string | null;
+  /** PDF do comprovante de visita (AF-10). */
+  comprovanteArquivoId: string | null;
+}
+
+const ESTADOS_DA_ABA: Record<AbaDoPortal, string[]> = {
+  PROXIMAS: ["AGENDADA", "EM_ANDAMENTO"],
+  REALIZADAS: ["REGISTRADA"],
+  CANCELADAS: ["CANCELADA"],
+};
+
+/**
+ * TL-300 "Próximas visitas" e TL-301 (RF-32.1; DFT-15; CA-32.1): visitas do cliente da requisição (a
+ * RLS limita, RN-161), por aba e local. Próximas pela data agendada; as demais, da mais recente.
+ */
+export async function visitasDoPortal(
+  tx: Tx,
+  f: { aba: AbaDoPortal; localId: string | null; limite: number; deslocamento: number },
+): Promise<{ total: number; linhas: VisitaDoPortal[] }> {
+  const estados = ESTADOS_DA_ABA[f.aba];
+  const filtro = sql`v.deleted_at IS NULL
+    AND v.status IN (SELECT jsonb_array_elements_text(${JSON.stringify(estados)}::jsonb))
+    ${f.localId ? sql`AND v.site_id = ${f.localId}` : sql``}`;
+  const ordem =
+    f.aba === "PROXIMAS"
+      ? sql`v.scheduled_date, v.scheduled_time NULLS LAST, v.id`
+      : f.aba === "REALIZADAS"
+        ? sql`v.execution_date DESC, v.id`
+        : sql`v.scheduled_date DESC NULLS LAST, v.cancelled_at DESC, v.id`;
+  const [t] = (await tx.execute(
+    sql`SELECT count(*)::int AS total FROM visit v WHERE ${filtro}`,
+  )) as unknown as { total: number }[];
+  const linhas = (await tx.execute(sql`SELECT v.id, v.status AS estado,
+      v.scheduled_date::text AS data, to_char(v.scheduled_time, 'HH24:MI') AS horario,
+      v.execution_date::text AS "dataDeExecucao", v.reference_month::text AS "mesDeReferencia",
+      s.name AS "localNome",
+      CASE WHEN v.status = 'REGISTRADA' THEN coalesce(n.executor, n.tecnico) ELSE n.tecnico END AS tecnico,
+      (SELECT r.id FROM visit_report r WHERE r.visit_id = v.id AND EXISTS (
+         SELECT 1 FROM visit_report_version rv WHERE rv.visit_report_id = r.id
+           AND rv.status IN ('AGUARDANDO_ASSINATURA', 'ASSINADO_CLIENTE'))) AS "relatorioId",
+      (SELECT rc.pdf_file_id FROM visit_receipt rc WHERE rc.visit_id = v.id) AS "comprovanteArquivoId"
+    FROM visit v
+    JOIN site s ON s.id = v.site_id
+    LEFT JOIN LATERAL app_nomes_da_visita(v.id) n ON true
+    WHERE ${filtro}
+    ORDER BY ${ordem}
+    LIMIT ${f.limite} OFFSET ${f.deslocamento}`)) as unknown as VisitaDoPortal[];
+  return { total: t?.total ?? 0, linhas };
+}
