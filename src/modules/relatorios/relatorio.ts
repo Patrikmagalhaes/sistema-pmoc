@@ -551,3 +551,40 @@ export async function pdfDoRelatorio(
     return arquivo;
   });
 }
+
+// ---------------------------------------------------------------- TL-007 (RN-187; INT-14)
+
+/** O que a TL-007 mostra do relatório: sem nome de pessoa nem dado do cliente (INT-14). */
+export interface RelatorioVerificado {
+  versao: number;
+  enviadoEm: Date;
+  assinadoClienteEm: Date | null;
+  sha256: string;
+  sha256AssinadoCliente: string | null;
+  situacao: "VIGENTE" | "ASSINADO" | "ASSINADO_SUBSTITUIDO";
+}
+
+/**
+ * Busca pelo código, na transação da TL-007 (pública, contexto `SISTEMA`; o limite por IP é de quem
+ * chama). Enviada = vigente; assinada que ganhou versão nova = assinada e substituída (RN-130).
+ */
+export async function relatorioPorCodigoNaTransacao(
+  tx: Tx,
+  codigo: string,
+): Promise<RelatorioVerificado | null> {
+  const v = await repo.versaoPorCodigo(tx, codigo);
+  if (!v) return null;
+  return {
+    versao: v.numero,
+    enviadoEm: v.enviadoEm,
+    assinadoClienteEm: v.assinadoEm,
+    sha256: v.sha256,
+    sha256AssinadoCliente: v.sha256AssinadoCliente,
+    situacao:
+      v.estado === "AGUARDANDO_ASSINATURA"
+        ? "VIGENTE"
+        : v.atual
+          ? "ASSINADO"
+          : "ASSINADO_SUBSTITUIDO",
+  };
+}

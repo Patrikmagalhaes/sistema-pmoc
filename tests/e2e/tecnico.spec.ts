@@ -368,9 +368,17 @@ test("FL-11 até o fim: faltantes no TL-204, comprovante sem conexão (TL-206), 
   ).toBeVisible();
   await dialogo.getByRole("button", { name: "Finalizar visita" }).click();
 
-  // Conferido no servidor: a visita está nas Finalizadas e saiu do aparelho (PW-08).
-  await expect(page).toHaveURL(/\/tecnico\?aba=finalizadas$/);
+  // "Concluído": vai para o relatório (TL-205), em rascunho. Gerar e enviar exigem a IA e o
+  // armazenamento, que este spec não tem (`next start`); o envio é coberto no relatorio.spec.
+  await expect(page).toHaveURL(/\/tecnico\/visitas\/[0-9a-f-]+\/relatorio$/);
   await expect(page.getByText("Visita finalizada.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Relatório da visita" })).toBeVisible();
+  await expect(page.getByText("Rascunho")).toBeVisible();
+  await expect(page.getByLabel("Texto do relatório")).toBeVisible();
+
+  // Conferido no servidor: a visita está nas Finalizadas e saiu do aparelho (PW-08).
+  await page.getByRole("button", { name: "Voltar" }).click();
+  await expect(page).toHaveURL(/\/tecnico\?aba=finalizadas$/);
   await expect(page.getByText("Torre A")).toBeVisible();
   await page.getByRole("link", { name: "Próximas" }).click();
   await expect(page.getByText("Nenhuma visita agendada para você.")).toBeVisible();

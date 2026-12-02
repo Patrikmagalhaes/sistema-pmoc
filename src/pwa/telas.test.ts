@@ -27,6 +27,7 @@ describe("rotas do app (04 §4.0)", () => {
     ],
     [`/tecnico/visitas/${ID}/finalizar`, null, { tela: "TL-204", visitaId: ID }],
     [`/tecnico/visitas/${ID}/comprovante`, null, { tela: "TL-206", visitaId: ID }],
+    [`/tecnico/visitas/${ID}/relatorio`, null, { tela: "TL-205", visitaId: ID }],
     ["/tecnico/visitas/abc", null, { tela: "NAO_ENCONTRADA" }],
     [`/tecnico/visitas/${ID}/outra`, null, { tela: "NAO_ENCONTRADA" }],
     ["/adm", null, { tela: "NAO_ENCONTRADA" }],

@@ -531,3 +531,34 @@ export async function criarNovaVersao(
     RETURNING id`);
   return { versaoId: (n[0] as { id: string }).id, numero: anterior.numero + 1 };
 }
+
+/**
+ * TL-007 (RN-187; INT-14): a versão enviada ou assinada com o código. A versão em rascunho (retirada,
+ * RN-129) não é encontrada: o PDF dela não vale mais, e o reenvio troca o código.
+ */
+export interface VersaoPorCodigo {
+  numero: number;
+  estado: "AGUARDANDO_ASSINATURA" | "ASSINADO_CLIENTE";
+  atual: boolean;
+  enviadoEm: Date;
+  assinadoEm: Date | null;
+  sha256: string;
+  sha256AssinadoCliente: string | null;
+}
+
+export async function versaoPorCodigo(tx: Tx, codigo: string): Promise<VersaoPorCodigo | null> {
+  const r = await tx.execute(sql`SELECT vv.version_number AS numero, vv.status AS estado,
+      vv.is_current AS atual, vv.sent_at AS "enviadoEm", ds.signed_at AS "assinadoEm",
+      vv.pdf_sha256 AS sha256, vv.client_signed_pdf_sha256 AS "sha256AssinadoCliente"
+    FROM visit_report_version vv
+    LEFT JOIN document_signature ds ON ds.visit_report_version_id = vv.id
+    WHERE vv.verification_code = ${codigo} AND vv.status <> 'RASCUNHO'`);
+  const v = r[0] as VersaoPorCodigo | undefined;
+  return v
+    ? {
+        ...v,
+        enviadoEm: new Date(v.enviadoEm),
+        assinadoEm: v.assinadoEm ? new Date(v.assinadoEm) : null,
+      }
+    : null;
+}

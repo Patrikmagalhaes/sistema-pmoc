@@ -183,7 +183,12 @@ export type ChaveMeta =
   /** Dias a mais pedidos em "Baixar mais 7 dias" (TL-207). */
   | "maisDias"
   /** `TERMO_COMPROVANTE` vigente (TL-206). */
-  | "termo";
+  | "termo"
+  /**
+   * TL-205: texto do relatório em edição, por visita (PW-01; E-12.4: sem conexão, a edição continua
+   * no aparelho). Sai quando o relatório é enviado.
+   */
+  | "rascunhosDeRelatorio";
 
 export class BancoLocal extends Dexie {
   visits!: EntityTable<VisitaNoAparelho, "id">;

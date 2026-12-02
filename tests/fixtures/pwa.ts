@@ -139,6 +139,11 @@ export function apiFalsa(padrao: { agenda?: AgendaDoAparelho } = {}) {
     ),
     finalizadas: vi.fn(),
     finalizar: vi.fn(),
+    relatorio: vi.fn(),
+    gerarTexto: vi.fn(),
+    previaDoRelatorio: vi.fn(),
+    enviarRelatorio: vi.fn(),
+    pdfDoRelatorio: vi.fn(),
   } satisfies Record<keyof ApiDoAparelho, unknown>;
 }
 

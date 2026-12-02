@@ -457,6 +457,17 @@ const ROTAS: Record<string, Caso> = {
     arquivo: "tests/integration/sync.test.ts",
     teste: "TL-200 Finalizadas: só as visitas que o próprio técnico finalizou (B13)",
   },
+  // Relatório no app (TL-205; Etapa 8): só o técnico que finalizou a visita (RN-167)
+  ...Object.fromEntries(
+    ["", "/gerar", "/previa", "/enviar", "/pdf"].map((r) => [
+      `sync/v1/relatorio${r}`,
+      {
+        tipo: "VISITA_DO_TECNICO",
+        arquivo: "tests/integration/relatorio.test.ts",
+        teste: "B13: o técnico B não lê nem escreve no relatório da visita do A (404)",
+      } satisfies Caso,
+    ]),
+  ),
   "sync/v1/finalize": {
     tipo: "VISITA_DO_TECNICO",
     arquivo: "tests/integration/sync.test.ts",

@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { compararVersoes, VERSAO_MINIMA_SYNC } from "@/lib/versao-app";
 import { type Cabecalhos, ErroExecucao, type ExecucaoDeps } from "@/modules/execucao";
+import { ErroRelatorio } from "@/modules/relatorios";
 import { arquivosDeps } from "./arquivos";
 import { sessaoAtual } from "./auth/sessao";
 import type { RequestContext } from "./context";
@@ -52,6 +53,9 @@ export function respostaDeErro(e: unknown): Response {
   if (e instanceof ErroExecucao) {
     const corpo = { codigo: e.codigo, mensagem: e.message, faltantes: e.faltantes };
     return Response.json(corpo, { status: e.status });
+  }
+  if (e instanceof ErroRelatorio) {
+    return Response.json({ codigo: e.codigo, mensagem: e.message }, { status: e.status });
   }
   throw e;
 }

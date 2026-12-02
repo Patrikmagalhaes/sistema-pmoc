@@ -9,6 +9,7 @@ import { Envios } from "./envios";
 import { ExecucaoEquipamentos } from "./execucao-equipamentos";
 import { MinhasVisitas } from "./minhas-visitas";
 import { RegistroDoEquipamento } from "./registro-do-equipamento";
+import { RelatorioDaVisita } from "./relatorio-da-visita";
 import { RevisarEFinalizar } from "./revisar-e-finalizar";
 
 /**
@@ -35,6 +36,8 @@ export function AppDoTecnico() {
       );
     case "TL-204":
       return <RevisarEFinalizar key={rota.visitaId} visitaId={rota.visitaId} />;
+    case "TL-205":
+      return <RelatorioDaVisita key={rota.visitaId} visitaId={rota.visitaId} />;
     case "TL-206":
       return <Comprovante key={rota.visitaId} visitaId={rota.visitaId} />;
     case "TL-207":

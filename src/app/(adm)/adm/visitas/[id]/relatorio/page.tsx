@@ -32,8 +32,9 @@ export default async function RelatorioPage({ params }: { params: Promise<{ id: 
   }
   const v = r.visita;
   const versao = r.versao;
-  // A parte editável recomeça do servidor quando a versão muda (gravação, envio, retirada).
-  const chave = versao ? `${versao.id}:${versao.rowVersion}` : "sem-relatorio";
+  // A parte editável recomeça do servidor quando a versão ou o estado muda (envio, retirada, nova
+  // versão). Gerar e salvar mudam só a `row_version`: a tela guarda o que já tem (texto, aviso E-12.1).
+  const chave = versao ? `${versao.id}:${versao.estado}` : "sem-relatorio";
 
   return (
     <Page>

@@ -9,6 +9,7 @@ export type Rota =
   | { tela: "TL-202"; visitaId: string }
   | { tela: "TL-203"; visitaId: string; equipamentoId: string }
   | { tela: "TL-204"; visitaId: string }
+  | { tela: "TL-205"; visitaId: string }
   | { tela: "TL-206"; visitaId: string }
   | { tela: "TL-207" }
   | { tela: "NAO_ENCONTRADA" };
@@ -29,6 +30,7 @@ export function rotaDe(caminho: string, aba: string | null): Rota {
     if (c === "execucao") return { tela: "TL-202", visitaId: b };
     if (c === "finalizar") return { tela: "TL-204", visitaId: b };
     if (c === "comprovante") return { tela: "TL-206", visitaId: b };
+    if (c === "relatorio") return { tela: "TL-205", visitaId: b };
   }
   if (c === "equipamentos" && d && UUID.test(d) && e === undefined) {
     return { tela: "TL-203", visitaId: b, equipamentoId: d };
@@ -45,6 +47,7 @@ export const caminho = {
     `/tecnico/visitas/${id}/equipamentos/${eq}${atividade ? `?atividade=${atividade}` : ""}`,
   finalizar: (id: string) => `/tecnico/visitas/${id}/finalizar`,
   comprovante: (id: string) => `/tecnico/visitas/${id}/comprovante`,
+  relatorio: (id: string) => `/tecnico/visitas/${id}/relatorio`,
   envios: () => "/tecnico/envios",
   notificacoes: () => "/tecnico/notificacoes",
 } as const;
@@ -65,6 +68,9 @@ export function telaAcima(r: Rota): string {
       return caminho.execucao(r.visitaId);
     case "TL-206":
       return caminho.finalizar(r.visitaId);
+    case "TL-205":
+      // Finalizada: o relatório sai da aba "Finalizadas" de TL-200 (04 §4.5).
+      return caminho.minhasVisitas("finalizadas");
     default:
       return caminho.minhasVisitas();
   }

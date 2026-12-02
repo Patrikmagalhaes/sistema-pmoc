@@ -50,9 +50,11 @@ export {
   previsualizarPdf,
   type RelatorioDeps,
   type RelatorioNaTela,
+  type RelatorioVerificado,
   type ResultadoDaGeracao,
   type ResultadoDaIa,
   registrarObservacaoDoRelatorio,
+  relatorioPorCodigoNaTransacao,
   retirarDeAssinatura,
   salvarTexto,
 } from "./relatorio";

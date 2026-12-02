@@ -4,7 +4,7 @@
  * isolamento (decisão B13: só o ADM pelo painel; no app, só o técnico que finalizou). A IA é falsa:
  * os testes conferem o que vai para ela e o que o sistema grava com a resposta.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -13,6 +13,7 @@ import {
   finalizarLancamento,
   finalizarVisita,
 } from "../../src/modules/execucao";
+import { verificarDocumento } from "../../src/modules/pmoc";
 import {
   criarNovaVersaoDoRelatorio,
   type EntradaDaIa,
@@ -27,6 +28,7 @@ import {
   type RelatorioDeps,
   type ResultadoDaIa,
   registrarObservacaoDoRelatorio,
+  relatorioPorCodigoNaTransacao,
   retirarDeAssinatura,
   SECOES,
   salvarTexto,
@@ -675,6 +677,88 @@ describe("FL-14 pelo painel: retirar, observação, reenviar e nova versão (RF-
       [2, "RASCUNHO", true],
       [1, "ASSINADO_CLIENTE", false],
     ]);
+  });
+});
+
+describe("TL-007 com o código do relatório (RN-187; INT-14; Etapa 8)", () => {
+  const verificar = (codigo: string) =>
+    verificarDocumento(codigo, "10.0.0.8", {
+      db: amb.db,
+      outrosDocumentos: async (tx, c) => {
+        const r = await relatorioPorCodigoNaTransacao(tx, c);
+        return r && { tipo: "RELATORIO", emitidoEm: r.enviadoEm, ...r };
+      },
+    });
+
+  it("enviado: vigente; retirado: não encontrado; reenviado e assinado: assinado e depois substituído", async () => {
+    ia = iaOk();
+    const c = await registradaPeloPainel(null, t1);
+    const enviar = async (texto: string) => {
+      await enviarRelatorio(
+        admCtx(),
+        { canal: "PAINEL", visitaId: c.visitaId, rowVersion: await rowVersion(c.visitaId), texto },
+        deps(),
+      );
+      return (await versaoAtual(c.visitaId)).verification_code as string;
+    };
+    const primeiro = await enviar("Primeiro envio.");
+    const v1 = await verificar(primeiro);
+    expect(v1).toMatchObject({
+      estado: "ENCONTRADO",
+      documento: { tipo: "RELATORIO", versao: 1, situacao: "VIGENTE", assinadoClienteEm: null },
+    });
+    expect(JSON.stringify(v1)).not.toContain(c.clienteId); // INT-14: nada do cliente
+
+    await retirarDeAssinatura(
+      admCtx(),
+      { visitaId: c.visitaId, rowVersion: await rowVersion(c.visitaId) },
+      deps(),
+    );
+    expect((await verificar(primeiro)).estado).toBe("NAO_ENCONTRADO");
+
+    const segundo = await enviar("Segundo envio.");
+    const versao = await versaoAtual(c.visitaId);
+    await amb.comoSistema(
+      (tx) => tx`UPDATE visit_report_version
+      SET status = 'ASSINADO_CLIENTE', client_signed_pdf_file_id = pdf_file_id,
+          client_signed_pdf_sha256 = pdf_sha256
+      WHERE id = ${versao.id as string}`,
+    );
+    expect(await verificar(segundo)).toMatchObject({ documento: { situacao: "ASSINADO" } });
+    await criarNovaVersaoDoRelatorio(
+      admCtx(),
+      { visitaId: c.visitaId, rowVersion: await rowVersion(c.visitaId) },
+      deps(),
+    );
+    expect(await verificar(segundo)).toMatchObject({
+      documento: { situacao: "ASSINADO_SUBSTITUIDO", sha256: versao.pdf_sha256 },
+    });
+  });
+});
+
+describe("SEG-65: 30 gerações por dia por usuário", () => {
+  it("com a cota do dia usada, a geração é recusada sem contar na versão nem chamar a IA", async () => {
+    ia = iaOk();
+    const c = await registradaPeloPainel(null, t1);
+    const chave = `ia-relatorio:${createHash("sha256")
+      .update(admCtx().userId as string)
+      .digest("hex")}`;
+    await amb.comoSistema(
+      (tx) => tx`INSERT INTO rate_limit_counter (key, window_start, count)
+      VALUES (${chave}, now(), 30)
+      ON CONFLICT (key) DO UPDATE SET window_start = now(), count = 30`,
+    );
+    const e = await falha(
+      gerarTextoComIa(
+        admCtx(),
+        { canal: "PAINEL", visitaId: c.visitaId, rowVersion: await rowVersion(c.visitaId) },
+        deps(),
+      ),
+    );
+    expect(e).toMatchObject({ codigo: "LIMITE_DE_GERACOES", status: 429 });
+    expect(ia.entradas).toHaveLength(0);
+    expect((await versaoAtual(c.visitaId)).ai_generation_count).toBe(0);
+    await amb.comoSistema((tx) => tx`UPDATE rate_limit_counter SET count = 0 WHERE key = ${chave}`);
   });
 });
 

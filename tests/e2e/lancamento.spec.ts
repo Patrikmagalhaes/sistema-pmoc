@@ -1,7 +1,8 @@
 /**
  * Etapa 7 – painel do ADM no navegador: lançamento manual e correção (FL-13; TL-131, TL-132; RF-29;
  * RN-090, RN-092; CA-29.1; DFT-13; UF-10) e resolução de pendências (FL-15; TL-100, TL-134; RF-30;
- * RN-091; CA-30.1; E-15.3, E-15.6).
+ * RN-091; CA-30.1; E-15.3, E-15.6) e o relatório pelo painel na visita lançada (FL-12, FL-14; TL-133;
+ * Etapa 8).
  *
  * Independente dos outros specs: usa o ADM próprio da Etapa 7 (ativa o segundo fator no primeiro
  * teste) e o PMOC do app do técnico: a visita do mês seguinte (`A_AGENDAR`), que o tecnico.spec não
@@ -122,6 +123,71 @@ test("FL-13: o ADM lança a visita que o técnico não lançou, finaliza e corri
     await expect(
       filtro.getByRole("button", { name: "NOK – não efetuado", pressed: true }),
     ).toBeVisible();
+  });
+});
+
+test("FL-12 e FL-14 pelo painel: texto sem IA, envio, observação e retirada (TL-133; RF-29.2)", async ({
+  page,
+}) => {
+  test.setTimeout(300_000); // `next dev` compila a TL-133 e as actions na primeira visita
+  await entrar(page);
+
+  await test.step("TL-131 → TL-133: a visita registrada no FL-13 tem o relatório em rascunho", async () => {
+    await page.goto(`/adm/visitas/${visitaId}`);
+    await page.getByRole("link", { name: "Relatório", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/adm/visitas/${visitaId}/relatorio$`), {
+      timeout: 60_000,
+    });
+    await expect(page.getByRole("heading", { name: "Relatório da visita" })).toBeVisible();
+    await expect(page.getByText("Rascunho").first()).toBeVisible();
+    await expect(page.getByText("Gere o texto com IA ou escreva o relatório.")).toBeVisible();
+  });
+
+  await test.step("E-12.1: sem a IA, a geração falha e o editor fica livre (RNF-10.4)", async () => {
+    await page.getByRole("button", { name: "Gerar com IA" }).click();
+    await expect(
+      page.getByText("Não foi possível gerar o texto. Tente de novo ou escreva o texto."),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("Gerações com IA restantes nesta versão: 2.")).toBeVisible();
+  });
+
+  await test.step("FL-12 passos 4 a 7: escreve, salva e envia direto ao cliente (RN-127)", async () => {
+    await page
+      .getByLabel("Texto do relatório")
+      .fill("Visita preventiva realizada pelo escritório.");
+    await page.getByRole("button", { name: "Salvar texto" }).click();
+    await expect(page.getByText("Texto salvo.")).toBeVisible();
+    await page.getByRole("button", { name: "Enviar para assinatura do cliente" }).click();
+    const dialogo = page.getByRole("dialog");
+    await expect(
+      dialogo.getByText(
+        "O cliente receberá o relatório para assinar. Você não poderá editar depois.",
+      ),
+    ).toBeVisible();
+    await dialogo.getByRole("button", { name: "Enviar" }).click();
+    await expect(page.getByText("Relatório enviado para assinatura do cliente.")).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(page.getByText("Aguardando assinatura").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Baixar PDF" })).toBeVisible();
+  });
+
+  await test.step("RN-133: observação de acompanhamento sem mudar o estado", async () => {
+    await page.getByLabel("Observação de acompanhamento").fill("Cliente pediu prazo.");
+    await page.getByRole("button", { name: "Registrar observação" }).click();
+    await expect(page.getByText("Observação registrada.")).toBeVisible();
+    await expect(page.getByText("Cliente pediu prazo.")).toBeVisible();
+  });
+
+  await test.step("RN-129: retirar de assinatura com motivo volta a rascunho", async () => {
+    await page.getByRole("button", { name: "Retirar de assinatura" }).click();
+    const dialogo = page.getByRole("dialog");
+    await dialogo.getByLabel("Motivo").fill("Corrigir o texto");
+    await dialogo.getByRole("button", { name: "Retirar" }).click();
+    await expect(page.getByText("Relatório retirado de assinatura.")).toBeVisible();
+    await expect(page.getByLabel("Texto do relatório")).toHaveValue(
+      "Visita preventiva realizada pelo escritório.",
+    );
   });
 });
 

@@ -278,6 +278,8 @@ function Finalizadas() {
               <ListCard
                 titulo={`${v.local.nome} (${v.local.codigo})`}
                 estado={<StatusBadge tipo="visita" valor="REGISTRADA" />}
+                href={caminho.relatorio(v.id)}
+                aoClicar={aoClicarNoLink(caminho.relatorio(v.id))}
                 metadados={
                   <>
                     <span className="block text-body-strong text-text">

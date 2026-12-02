@@ -1080,7 +1080,8 @@ export async function emitirPmoc(
 
 /** O que a TL-007 mostra. Sem nome de pessoa nem dado do cliente (INT-14; CA-26.2). */
 export interface DocumentoVerificado {
-  tipo: "PMOC";
+  /** `RELATORIO`: versão do relatório da visita (Etapa 8; `emitidoEm` = envio ao cliente). */
+  tipo: "PMOC" | "RELATORIO";
   versao: number;
   emitidoEm: Date;
   assinadoClienteEm: Date | null;
@@ -1108,7 +1109,13 @@ export type ResultadoVerificacao =
 export async function verificarDocumento(
   digitado: string,
   ip: string | null,
-  deps: PmocDeps,
+  deps: PmocDeps & {
+    /**
+     * Outros documentos com código no rodapé (o relatório da visita, Etapa 8), consultados na mesma
+     * transação e na mesma contagem do limite, pelo módulo dono de cada tabela (MOD-02, MOD-03).
+     */
+    outrosDocumentos?: (tx: Tx, codigo: string) => Promise<DocumentoVerificado | null>;
+  },
 ): Promise<ResultadoVerificacao> {
   const codigo = normalizarCodigo(digitado);
   if (!codigo) return { estado: "INVALIDO" };
@@ -1122,7 +1129,10 @@ export async function verificarDocumento(
     );
     if (!cabe) return { estado: "LIMITE" };
     const v = await repo.versaoPorCodigo(tx, codigo);
-    if (!v) return { estado: "NAO_ENCONTRADO" };
+    if (!v) {
+      const outro = (await deps.outrosDocumentos?.(tx, codigo)) ?? null;
+      return outro ? { estado: "ENCONTRADO", documento: outro } : { estado: "NAO_ENCONTRADO" };
+    }
     return {
       estado: "ENCONTRADO",
       documento: {

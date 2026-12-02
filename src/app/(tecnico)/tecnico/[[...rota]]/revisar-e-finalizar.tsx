@@ -124,9 +124,9 @@ export function RevisarEFinalizar({ visitaId }: { visitaId: string }) {
       await app.api.finalizar(visitaId);
       setConfirmando(false);
       avisar.sucesso("Visita finalizada.");
-      // A visita sai do aparelho na sincronização (PW-08); o relatório (TL-205) é da Etapa 8.
+      // A visita sai do aparelho na sincronização (PW-08); "Concluído": vai para o TL-205 (04 §4.5).
       void app.sincronizador.sincronizar();
-      navegar(caminho.minhasVisitas("finalizadas"), { substituir: true });
+      navegar(caminho.relatorio(visitaId), { substituir: true });
     } catch (x) {
       setConfirmando(false);
       setErro(mensagemDaFinalizacao(x));

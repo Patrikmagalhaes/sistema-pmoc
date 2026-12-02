@@ -10,6 +10,7 @@ import {
   ROTULO_SITUACAO_VERIFICADA,
   verificarDocumento,
 } from "@/modules/pmoc";
+import { relatorioPorCodigoNaTransacao } from "@/modules/relatorios";
 import { origemAtual } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
 import { CODIGO_INVALIDO, FormularioVerificar } from "../formulario";
@@ -33,6 +34,10 @@ function decodificar(v: string): string {
 const NAO_ENCONTRADO =
   "Nenhum documento com este código. Confira o código impresso no rodapé do PDF.";
 const LIMITE = "Muitas consultas a partir desta rede. Tente novamente em até 1 hora.";
+const TIPO: Record<DocumentoVerificado["tipo"], string> = {
+  PMOC: "PMOC",
+  RELATORIO: "Relatório da visita",
+};
 
 /**
  * TL-007 – resultado (o link do rodapé do PDF abre aqui direto). Pública, sem login. Mostra só tipo,
@@ -47,7 +52,14 @@ export default async function ResultadoVerificacaoPage({
   const { codigo: bruto } = await params;
   const digitado = decodificar(bruto);
   const { ip } = await origemAtual();
-  const r = await verificarDocumento(digitado, ip, { db: getDatabase() });
+  const r = await verificarDocumento(digitado, ip, {
+    db: getDatabase(),
+    // Etapa 8: o código do relatório da visita entra na mesma tela (04 TL-007).
+    outrosDocumentos: async (tx, c) => {
+      const rel = await relatorioPorCodigoNaTransacao(tx, c);
+      return rel && { tipo: "RELATORIO", emitidoEm: rel.enviadoEm, ...rel };
+    },
+  });
   const codigo = normalizarCodigo(digitado);
 
   return (
@@ -81,9 +93,12 @@ function Resultado({ d }: { d: DocumentoVerificado }) {
       <Alert tom="success">Documento emitido por este sistema.</Alert>
       <DescriptionList
         itens={[
-          { rotulo: "Tipo de documento", valor: d.tipo },
+          { rotulo: "Tipo de documento", valor: TIPO[d.tipo] },
           { rotulo: "Versão", valor: `v${d.versao}` },
-          { rotulo: "Emitido em", valor: formatarDataHora(d.emitidoEm) },
+          {
+            rotulo: d.tipo === "RELATORIO" ? "Enviado ao cliente em" : "Emitido em",
+            valor: formatarDataHora(d.emitidoEm),
+          },
           {
             rotulo: "Assinado pelo cliente em",
             valor: d.assinadoClienteEm

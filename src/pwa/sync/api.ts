@@ -14,6 +14,7 @@ import type {
   ResultadoDoEnvio,
   VisitaFinalizada,
 } from "@/modules/execucao";
+import type { RelatorioNaTela, ResultadoDaGeracao } from "@/modules/relatorios";
 
 export type FalhaDaApi =
   /** Sem conexão, tempo esgotado ou resposta ilegível: nova tentativa automática. */
@@ -53,6 +54,8 @@ export interface ApiDeps {
 }
 
 const TEMPO_MAXIMO_MS = 30_000;
+/** Gerar com IA, prévia e envio do relatório: a IA tem até 90 s e o PDF vem depois (05 §3.12). */
+const TEMPO_DO_RELATORIO_MS = 180_000;
 
 export interface CorpoDoPush {
   pendentes: number;
@@ -73,7 +76,12 @@ export interface PedidoDeEnvioDeFoto {
 export function criarApi(deps: ApiDeps) {
   const tempo = deps.tempoMaximoMs ?? TEMPO_MAXIMO_MS;
 
-  async function chamar<T>(caminho: string, init: RequestInit = {}): Promise<T> {
+  /** Resposta 2xx da chamada; o resto vira `ErroDaApi`. `tempoMs` troca o tempo máximo padrão. */
+  async function requisitar(
+    caminho: string,
+    init: RequestInit = {},
+    tempoMs = tempo,
+  ): Promise<Response> {
     const headers = new Headers(init.headers);
     headers.set("x-device-id", await deps.aparelhoId());
     headers.set("x-app-version", VERSAO_APP);
@@ -85,20 +93,35 @@ export function criarApi(deps: ApiDeps) {
         headers,
         credentials: "same-origin",
         cache: "no-store",
-        signal: AbortSignal.timeout(tempo),
+        signal: AbortSignal.timeout(tempoMs),
       });
     } catch {
       throw new ErroDaApi({ tipo: "REDE" });
     }
-    if (r.ok) {
-      try {
-        return (await r.json()) as T;
-      } catch {
-        throw new ErroDaApi({ tipo: "REDE" }); // resposta cortada no meio
-      }
-    }
+    if (r.ok) return r;
     throw new ErroDaApi(await falhaDaResposta(r));
   }
+
+  async function chamar<T>(caminho: string, init: RequestInit = {}, tempoMs = tempo): Promise<T> {
+    const r = await requisitar(caminho, init, tempoMs);
+    try {
+      return (await r.json()) as T;
+    } catch {
+      throw new ErroDaApi({ tipo: "REDE" }); // resposta cortada no meio
+    }
+  }
+
+  /** PDF (prévia, download do relatório). */
+  async function binario(caminho: string, init: RequestInit = {}): Promise<Blob> {
+    const r = await requisitar(caminho, init, TEMPO_DO_RELATORIO_MS);
+    try {
+      return await r.blob();
+    } catch {
+      throw new ErroDaApi({ tipo: "REDE" });
+    }
+  }
+
+  const post = (corpo: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(corpo) });
 
   return {
     baixar: (e: { cursor: string | null; maisDias: number }) => {
@@ -119,6 +142,22 @@ export function criarApi(deps: ApiDeps) {
     finalizadas: (pagina: number) => chamar<FinalizadasDoTecnico>(`finalizadas?pagina=${pagina}`),
     finalizar: (visitaId: string) =>
       chamar<VisitaFinalizada>("finalize", { method: "POST", body: JSON.stringify({ visitaId }) }),
+
+    // TL-205 – relatório da visita (FL-12): só com conexão (E-12.4), fora da fila.
+    relatorio: (visitaId: string) =>
+      chamar<RelatorioNaTela>(`relatorio?visita=${encodeURIComponent(visitaId)}`),
+    gerarTexto: (c: { visitaId: string; rowVersion: number }) =>
+      chamar<ResultadoDaGeracao>("relatorio/gerar", post(c), TEMPO_DO_RELATORIO_MS),
+    previaDoRelatorio: (c: { visitaId: string; texto: string }) =>
+      binario("relatorio/previa", post(c)),
+    enviarRelatorio: (c: { visitaId: string; rowVersion: number; texto: string }) =>
+      chamar<{ rowVersion: number; enviadoEm: string }>(
+        "relatorio/enviar",
+        post(c),
+        TEMPO_DO_RELATORIO_MS,
+      ),
+    pdfDoRelatorio: (visitaId: string) =>
+      binario(`relatorio/pdf?visita=${encodeURIComponent(visitaId)}`),
 
     /**
      * PUT do arquivo na URL de envio (SEG-50). A URL do armazenamento local é do próprio sistema e

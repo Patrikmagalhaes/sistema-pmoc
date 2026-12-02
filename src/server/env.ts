@@ -29,9 +29,9 @@ const schema = z.object({
   CRON_SECRET: z.string().min(32).optional(),
   /**
    * 05 §3.12 / §3.13: chave da API da Anthropic (texto do relatório, RF-24). Só servidor. Sem ela, a
-   * geração falha com a E-12.1 e o texto é escrito à mão (RNF-10.4).
+   * geração falha com a E-12.1 e o texto é escrito à mão (RNF-10.4). Vazia vale como ausente.
    */
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
 });
 
 export type Env = z.infer<typeof schema>;

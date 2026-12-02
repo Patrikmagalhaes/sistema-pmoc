@@ -128,6 +128,8 @@ const next = spawn(
       EMAIL_DEV_DIR: E2E.emailDir,
       STORAGE_DEV_DIR: E2E.storageDir,
       CERT_ENCRYPTION_KEY: E2E.certKey,
+      // A IA do relatório nunca é chamada no E2E: sem chave, "Gerar" cai na E-12.1 (texto manual).
+      ANTHROPIC_API_KEY: "",
       // `next dev` em pasta própria (convive com a demonstração local); `next start` usa o build.
       ...(modoDoNext === "dev" ? { PMOC_NEXT_DIST: ".next-e2e" } : {}),
     },

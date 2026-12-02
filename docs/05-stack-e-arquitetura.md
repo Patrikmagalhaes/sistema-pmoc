@@ -617,6 +617,7 @@ Tabelas Dexie (mínimo):
 | `POST photos/confirm` | Confirma upload (tamanho e `sha256`) e cria `stored_file` + `photo`. |
 | `POST finalize` | Finaliza a visita (FL-11 passo 11). Só com conexão e fora da fila (04 DFT-07); acrescentado na Etapa 6 (30/11/2026). |
 | `GET finalizadas?pagina=` | Aba "Finalizadas" de TL-200: visitas `REGISTRADA` que o técnico finalizou (RN-165, B12), 20 por página, com o estado do relatório. Só com conexão (§6.2: finalizadas não ficam no aparelho); acrescentado na Etapa 6 (01/12/2026). |
+| `GET relatorio?visita=`, `POST relatorio/gerar`, `POST relatorio/previa`, `POST relatorio/enviar`, `GET relatorio/pdf?visita=` | TL-205 (FL-12): ler o relatório com as ações do estado, gerar o texto com IA, PDF de prévia, enviar para assinatura e baixar o PDF enviado. Só com conexão (E-12.4) e fora da fila; só o técnico que finalizou a visita (RN-167; demais: 404). O texto em edição fica no aparelho (`meta.rascunhosDeRelatorio`, PW-01) e vai ao servidor no envio e na prévia, sem gravação a cada tecla. Acrescentados na Etapa 8 (01/12/2026). |
 
 **Quando sincroniza:**
 1. Ao abrir o app.

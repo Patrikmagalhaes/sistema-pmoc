@@ -1437,6 +1437,13 @@ Ações: tabela de FL-14.
 | Erro | E-12.1 (IA), E-12.5 (PDF), E-14.1 (conflito); carregamento padrão §1.2. |
 | Visita não registrada | "O relatório fica disponível depois que a visita é registrada." com link "Lançar manualmente". |
 
+**Implementação (Etapa 8, 01/12/2026):**
+- Aberta pelo botão "Relatório" do TL-131 (visita `REGISTRADA`) e pelos grupos "Registradas sem relatório" e "Relatórios aguardando" do TL-100 (FL-20).
+- Em rascunho, o texto é gravado pelo botão "Salvar texto" (UI), e também ao enviar; "Pré-visualizar PDF" abre o PDF de prévia numa aba nova, com a faixa "Prévia" e sem código de verificação. A dica do editor mostra as gerações restantes da versão (SEG-65); no limite, "Gerar com IA" fica desabilitado com a mensagem da SEG-65.
+- A confirmação do envio usa o texto do FL-12 passo 6. "Retirar de assinatura" pede o motivo opcional (UF-10), gravado no `audit_log`. "Criar nova versão para correção" explica que a assinada continua disponível e que a nova exige nova assinatura (UI).
+- "Baixar PDF" da lista de versões usa `/api/arquivos/{id}`, que nesta etapa serve o `RELATORIO_PDF` só ao ADM; o portal (Etapa 9) libera ao cliente o da versão enviada.
+- PDF do relatório (RF-25.4, layout [A VALIDAR]): cabeçalho da empresa com logo; dados da visita (cliente com CNPJ, local, endereço, data, horário de início e fim quando houver, técnico responsável = executor, elaborado por = `author_user_id`, RN-127); tabela por equipamento (atividade com "(requer corretiva)", resultado, valor com unidade, observação) e a observação do equipamento; o texto, com os títulos das seções em negrito; fotos JPEG e PNG com TAG e legenda (WebP fica fora do PDF); campo "Assinatura do cliente"; rodapé de RN-132 com `v{n}` e código de verificação.
+
 #### TL-134 – Resolver pendências (diálogo)
 - **Objetivo:** lançar OK/NOK, dispensar ou cancelar ocorrências `PENDENTE` (RF-30). **Fluxo:** FL-15.
 
@@ -1620,6 +1627,11 @@ Atividades em ordem RN-051. Atividade de ocorrência `PENDENTE` incluída de out
 | Erro | E-12.1, E-12.5, E-12.7. |
 | Offline | E-12.4. |
 | Enviado / Assinado | Somente leitura com estado, data e "Baixar PDF". |
+
+**Implementação (Etapa 8, 01/12/2026):**
+- Aberta ao finalizar a visita (TL-204 "Concluído") e ao tocar uma visita da aba "Finalizadas" do TL-200; o voltar leva às "Finalizadas". Rotas em 05 §6.4.
+- O texto em edição é gravado no aparelho a cada alteração (PW-01) e só vai ao servidor na prévia e no envio. Se o relatório mudou no escritório depois da última edição no aparelho (retirada, nova geração), a tela abre com o texto do servidor e avisa: "O relatório mudou no escritório depois da sua última edição. O texto abaixo é o do escritório." (E-12.7; UI).
+- Sem conexão ao abrir: "Sem conexão." com E-12.4. Gerar com o editor preenchido pede a confirmação da E-12.2; falha da IA mostra a E-12.1 e mantém o texto. "Baixar PDF" baixa o PDF da versão atual pela rota do app.
 
 ---
 
@@ -1890,7 +1902,7 @@ Sem nome de pessoa nem dado do cliente (INT-14). Upload do PDF para conferir: de
 - **Código:** aceito com hífen, espaço, minúscula e as trocas de Crockford (`normalizarCodigo`). Fora do formato: "Código inválido. Digite os 26 caracteres impressos no rodapé do PDF, com ou sem hífens." (UI), sem consultar o banco nem contar no limite.
 - **Limite (INT-14; AF-09):** 30 consultas por hora por IP, encontradas ou não, em `rate_limit_counter` com a chave `verificar:{sha256 do IP}` (janela fixa). IP pelo cabeçalho confiável (SEG-68); sem IP, todos dividem a mesma cota. Acima do limite: "Muitas consultas a partir desta rede. Tente novamente em até 1 hora." (UI).
 - **Resultado:** "Documento emitido por este sistema." com tipo, versão, emitido em, assinado pelo cliente em (ou "Ainda não assinado"), situação e o SHA-256 do PDF assinado pelo RT; o SHA-256 do PDF final do cliente (INT-12) aparece quando houver. Situação (UI): "Vigente"; "Substituído por versão mais nova"; "Assinado pelo cliente"; "Assinado pelo cliente e substituído por versão mais nova" (versão assinada continua `ASSINADO_CLIENTE` ao ganhar versão nova, VP-2). Não encontrado: "Nenhum documento com este código. Confira o código impresso no rodapé do PDF." (UI).
-- **Depois:** código de `visit_report_version` (relatório, Etapa 8) entra na mesma tela.
+- **Relatório (Etapa 8, 01/12/2026):** o código de `visit_report_version` entra na mesma tela e na mesma contagem do limite. Tipo "Relatório da visita"; a data é "Enviado ao cliente em" (`sent_at`). Situação: enviada = "Vigente"; assinada = "Assinado pelo cliente"; assinada que ganhou versão nova = "Assinado pelo cliente e substituído por versão mais nova". Versão retirada (de volta a rascunho, RN-129) não é encontrada; o reenvio gera código novo.
 
 | Estado | Comportamento |
 |---|---|
