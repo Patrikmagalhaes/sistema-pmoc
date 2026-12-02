@@ -12,6 +12,7 @@ import { type ApiDoAparelho, ErroDaApi, type FalhaDaApi } from "./api";
 import { aplicarAgenda } from "./aplicar";
 import { CONFIG_SYNC, esperaDepoisDe } from "./config";
 import { proximosParaEnviar, resumoDaFila } from "./fila";
+import { codigoDeSync, relatarFalhaDeSync } from "./observabilidade";
 
 export type FalhaDaSincronizacao = FalhaDaApi["tipo"];
 
@@ -32,6 +33,10 @@ export interface SincronizadorDeps {
   agora?: () => Date;
   /** Uma rodada por vez, também entre abas (Web Locks; sem suporte, só nesta aba). */
   travar?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** 06 OBS-23: aviso da falha ao Sentry (padrão) só com o código; testes trocam. */
+  relatar?: (codigo: string, tipo: string) => void;
+  /** Aparelho com conexão? (OBS-22: falha de rede offline não é relatada). Padrão: `navigator.onLine`. */
+  online?: () => boolean;
 }
 
 const ESTADO_INICIAL: EstadoDaSincronizacao = {
@@ -64,6 +69,9 @@ export function criarSincronizador(deps: SincronizadorDeps) {
   const { db, api } = deps;
   const agora = deps.agora ?? (() => new Date());
   const travar = deps.travar ?? travarComWebLocks;
+  const relatar = deps.relatar ?? relatarFalhaDeSync;
+  const online =
+    deps.online ?? (() => (typeof navigator === "undefined" ? true : navigator.onLine));
 
   let estado = ESTADO_INICIAL;
   const ouvintes = new Set<() => void>();
@@ -313,6 +321,8 @@ export function criarSincronizador(deps: SincronizadorDeps) {
     } catch (e) {
       const falha: FalhaDaApi = e instanceof ErroDaApi ? e.falha : { tipo: "REDE" };
       if (!(e instanceof ErroDaApi)) console.error("Sincronização interrompida", e);
+      const codigo = codigoDeSync(e instanceof ErroDaApi ? e.falha : null, online());
+      if (codigo) relatar(codigo, falha.tipo);
       const transitoria =
         falha.tipo === "REDE" || falha.tipo === "SERVIDOR" || falha.tipo === "RECUSADA";
       const falhas = estado.falhasSeguidas + 1;

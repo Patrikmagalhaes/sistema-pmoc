@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type ApiFalsa,
   agenda,
@@ -187,6 +187,28 @@ describe("falhas da rodada (05 §6.4, §6.8)", () => {
     expect(enviadas).toEqual(chaves);
     expect(await db.outbox.count()).toBe(0);
     expect(s.estado()).toMatchObject({ falha: null, falhasSeguidas: 0, proximaTentativaEm: null });
+  });
+
+  it("OBS-23: falha relatada só com o código; sessão expirada e rede offline não vão (OBS-22)", async () => {
+    const relatar = vi.fn();
+    let online = true;
+    s = criarSincronizador({
+      db,
+      api: api as never,
+      agora: () => agora,
+      travar: (fn) => fn(),
+      relatar,
+      online: () => online,
+    });
+    await iniciarVisita(db, v1.id);
+    api.enviar.mockRejectedValueOnce(new ErroDaApi({ tipo: "SERVIDOR", status: 503 }));
+    await s.sincronizar();
+    api.enviar.mockRejectedValueOnce(new ErroDaApi({ tipo: "SESSAO_EXPIRADA" }));
+    await s.sincronizar();
+    online = false;
+    api.enviar.mockRejectedValueOnce(new ErroDaApi({ tipo: "REDE" }));
+    await s.sincronizar();
+    expect(relatar.mock.calls).toEqual([["SYNC-503", "SERVIDOR"]]);
   });
 
   it("sessão expirada: fila guardada, sem nova tentativa automática (05 §6.8)", async () => {

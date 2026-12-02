@@ -1,6 +1,7 @@
 import "server-only";
 import { type Job, PgBoss, type SendOptions } from "pg-boss";
 import { codigoDoErro, type FalhaFinal } from "@/modules/jobs";
+import { relatarFalha } from "../observabilidade";
 
 /**
  * Fila de jobs (05 §3.9; ADR-01) no próprio Postgres, sem worker permanente (S-03). O esquema e as
@@ -111,6 +112,8 @@ export async function processarFila(opcoes: {
             continue;
           }
           console.error(`${linha}: falha final`);
+          // OBS-24: só a falha final vai ao Sentry (as intermediárias ficam no log como `warn`).
+          relatarFalha(`job ${fila}`, codigo, { jobName: fila, jobId: job.id, tentativas });
           try {
             await opcoes.aoFalharDeVez?.({ fila, jobId: job.id, tentativas, codigo });
           } catch (n) {

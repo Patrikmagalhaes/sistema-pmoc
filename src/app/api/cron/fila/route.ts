@@ -4,6 +4,7 @@ import { systemContext } from "@/server/context";
 import { getDatabase } from "@/server/db";
 import { getEnv } from "@/server/env";
 import { aoFalharDeVez, handlersDaFila, processarFila, recusaCron, urlDaFila } from "@/server/jobs";
+import { relatarFalha } from "@/server/observabilidade";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ export async function GET(req: Request) {
   } catch (e) {
     const erro = codigoDoErro(e);
     console.error(`[fila] processador falhou: ${erro}`);
+    relatarFalha("processador da fila", erro, { jobName: "J-07" }); // OBS-24
     await registrarChamadaDaFila(ctx, { db }, { iniciadoEm, processados: 0, falhas: 0, erro });
     return Response.json({ codigo: "FALHA_NA_FILA" }, { status: 500 });
   }

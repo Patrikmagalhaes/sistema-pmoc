@@ -658,6 +658,14 @@ Sem ferramenta de métricas dedicada no MVP. As métricas vêm do banco e dos pa
 | OBS-23 | Erros de sincronização do PWA vão com código próprio (`SYNC-422`, `SYNC-409`, `SYNC-NET`) e `visitId`, sem conteúdo do registro. |
 | OBS-24 | Erros de job vão com `jobName` e `jobId`; falha final (3ª tentativa) é `error`, tentativas intermediárias são `warn` sem envio ao Sentry. |
 
+**Implementação (Etapa 10, 02/12/2026):**
+- `@sentry/nextjs` 11.8.0. Servidor em `src/instrumentation.ts` (só runtime Node.js; `onRequestError` captura erros de páginas, Route Handlers e Server Actions); navegador e app do técnico em `src/instrumentation-client.ts`; erro que derruba o layout raiz em `src/app/global-error.tsx`, com o texto de erro inesperado do doc 08. Sem DSN (`SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`), nada é iniciado e nada sai.
+- Regras comuns em `src/lib/sentry.ts`: `sendDefaultPii: false`, `tracesSampleRate` 0,1, `release` = `VERSAO_APP`, `environment` = `SENTRY_ENVIRONMENT` ou o `VERCEL_ENV`. Sem Session Replay. O `beforeSend` (LG-35) tira corpo, cookies, `authorization`, `x-device-id` e a query string de **todas** as URLs (não só as de senha), deixa do usuário só o `id` e descarta as trilhas de console. No navegador, `AbortError` e falha de rede do `fetch` com o aparelho offline não são enviados (OBS-22), nem erros de extensões.
+- OBS-23: o motor de sincronização relata `SYNC-{status}` (recusa ou 5xx), `SYNC-409` (aparelho de outro usuário), `SYNC-NET` (rede com o aparelho online) e `SYNC-ERRO` (exceção fora da API), só com o código. Sessão expirada e versão antiga têm tela própria e não vão. O `visitId` não vai: a rodada envia várias visitas juntas.
+- OBS-24: falha final de job da fila e falha do processador (J-07) vão como `FalhaDeJob` com o código do erro e as etiquetas `jobName`, `jobId` e `tentativas`, nunca a mensagem original (pode trazer valores do banco).
+- Mapas de código: enviados no build só com `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` e `SENTRY_PROJECT`, e apagados depois do envio (`next.config.ts`).
+- Configuração no painel do Sentry (operador): projeto na região UE (LG-41), "Prevent Storing of IP Addresses" ligado e notificações desligadas (AF-15).
+
 ### 6.4 Alertas
 
 Canais: **nenhum** (AF-15, 27/10/2026; OP-Q3 respondida em R2 2.11). **Não configurar** e-mail, Slack nem app de alerta; a coluna "Fonte" diz em que painel cada condição aparece, e a severidade só ordena o que o operador olha primeiro (doc 05 §7.6). Os jobs que detectam uma condição gravam `error` no Sentry e o resultado em `job_run`. Meta: menos de 1 alerta por semana em operação normal; alerta que dispara à toa é corrigido ou removido.
