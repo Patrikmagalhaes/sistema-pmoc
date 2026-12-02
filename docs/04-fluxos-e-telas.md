@@ -1987,6 +1987,14 @@ Dois grupos novos no painel de pendências (decisão D7.9; RF-28 item 8; AF-03),
 | Prazo | Pedido `ABERTO` a 3 dias ou menos de `due_on` aparece destacado. |
 | Carregando / Erro | Padrão §1.2. |
 
+**Implementação (Etapa 10, 02/12/2026):**
+- Módulo `acesso` (é dele a gestão de usuários); permissão `usuario.gerenciar` (só ADM), inferida: a matriz não tem ação própria para a TL-140. Item "Pedidos de titular (LGPD)" no grupo Configuração do menu (doc 08 §4.2.1).
+- Lista: abertos primeiro, pelo prazo; depois os respondidos, do mais recente; 25 por página. Colunas: Titular (nome e e-mail), Tipo, Usuário do sistema, Recebido em, Prazo, Resposta (data e texto) e Estado. O destaque do prazo é ícone de alerta + cor de aviso + texto para leitor de tela "(prazo próximo)"; vale também para pedido já vencido.
+- Rótulos (UI) do tipo, com os nomes dos direitos do doc 06 §2.5: "Confirmação e acesso", "Correção", "Anonimização, bloqueio ou eliminação", "Informação sobre compartilhamento", "Portabilidade". Estados: "Aberto", "Concluído", "Recusado".
+- "Usuário do sistema" é uma seleção com todos os usuários (ativos e inativos); "Não é usuário do sistema" deixa `user_id` vazio. "Recebido em" vem com a data de hoje. O prazo `due_on` = recebido + 15 dias (`PRAZO_DO_PEDIDO_DIAS`, [A VALIDAR – advogado]; prazos normais enquanto OP-Q1 estiver aberta).
+- "Concluir" e "Recusar" abrem um diálogo com "Resposta" obrigatória; versão antiga: "Este pedido foi alterado por outra pessoa. Recarregue a página." (UF-07).
+- "Exportar dados do usuário": diálogo com "Confirme sua senha" (senha de quem exporta, SEG-12; errada: "Senha incorreta."). Depois oferece "Baixar JSON" e "Baixar PDF"; nada fica guardado no sistema. Grava `security_event` `EXPORT_TITULAR` com `user_id` = quem exportou e `entity_type`/`entity_id` = `app_user` exportado. Conteúdo (06 §2.2): cadastro, sessões ativas, eventos de segurança, assinaturas de documentos, visitas do técnico e, da autoria, só a contagem por tabela e ação no `audit_log` com a primeira e a última data (os valores podem trazer dados de terceiros). Nunca senha, token nem segredo do segundo fator.
+
 ---
 
 ## 5. Diagramas dos fluxos críticos

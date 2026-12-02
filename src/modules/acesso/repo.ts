@@ -121,7 +121,8 @@ export type TipoEventoSeguranca =
   | "MFA_ATIVADO"
   | "MFA_REMOVIDO"
   | "SESSAO_REVOGADA"
-  | "ACESSO_NEGADO";
+  | "ACESSO_NEGADO"
+  | "EXPORT_TITULAR";
 
 export interface EventoSeguranca {
   tipo: TipoEventoSeguranca;
@@ -130,12 +131,16 @@ export interface EventoSeguranca {
   ip: string | null;
   userAgent: string | null;
   requestId: string | null;
+  /** Registro afetado (ex.: `EXPORT_TITULAR` aponta o usuário exportado). */
+  entidade?: { tipo: string; id: string };
 }
 
 /** 06 §3.3.3: só inclusão. Nunca grava e-mail em claro, senha nem token (LG-30 a LG-33). */
 export async function inserirEventoSeguranca(tx: Tx, e: EventoSeguranca): Promise<void> {
-  await tx.execute(sql`INSERT INTO security_event (event_type, user_id, email_hash, ip_address, user_agent, request_id)
-    VALUES (${e.tipo}, ${e.userId}, ${e.emailHash}, ${e.ip}::inet, ${e.userAgent}, ${e.requestId})`);
+  await tx.execute(sql`INSERT INTO security_event (event_type, user_id, email_hash, ip_address, user_agent,
+      request_id, entity_type, entity_id)
+    VALUES (${e.tipo}, ${e.userId}, ${e.emailHash}, ${e.ip}::inet, ${e.userAgent}, ${e.requestId},
+      ${e.entidade?.tipo ?? null}, ${e.entidade?.id ?? null})`);
 }
 
 /**
@@ -269,4 +274,145 @@ export async function atualizarDados(
   const r = await tx.execute(sql`UPDATE app_user SET name = ${d.nome}, phone = ${d.telefone}
     WHERE id = ${id} AND row_version = ${rowVersion} RETURNING id`);
   return r.length === 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pedidos de titular (TL-140; 06 §2.5; 03 `data_subject_request`)
+// ---------------------------------------------------------------------------------------------
+
+export interface PedidoDeTitular {
+  id: string;
+  rowVersion: number;
+  nome: string;
+  email: string;
+  usuarioId: string | null;
+  usuarioNome: string | null;
+  tipo: string;
+  recebidoEm: string;
+  prazo: string;
+  situacao: "ABERTO" | "CONCLUIDO" | "RECUSADO";
+  respondidoEm: string | null;
+  resposta: string | null;
+}
+
+const colunasDoPedido = sql`p.id, p.row_version AS "rowVersion", p.requester_name AS nome,
+  p.requester_email::text AS email, p.user_id AS "usuarioId", u.name AS "usuarioNome",
+  p.request_type AS tipo, to_char(p.received_on, 'YYYY-MM-DD') AS "recebidoEm",
+  to_char(p.due_on, 'YYYY-MM-DD') AS prazo, p.status AS situacao,
+  to_char(p.answered_on, 'YYYY-MM-DD') AS "respondidoEm", p.response_summary AS resposta`;
+
+/** TL-140: abertos primeiro, pelo prazo; depois os respondidos, do mais recente. */
+export async function listarPedidos(
+  tx: Tx,
+  f: { situacao: string | null; limite: number; deslocamento: number },
+): Promise<{ linhas: PedidoDeTitular[]; total: number }> {
+  const filtro = f.situacao ? sql`WHERE p.status = ${f.situacao}` : sql``;
+  const linhas = (await tx.execute(sql`SELECT ${colunasDoPedido}
+    FROM data_subject_request p LEFT JOIN app_user u ON u.id = p.user_id ${filtro}
+    ORDER BY (p.status = 'ABERTO') DESC,
+      CASE WHEN p.status = 'ABERTO' THEN p.due_on END ASC,
+      p.answered_on DESC NULLS LAST, p.created_at DESC
+    LIMIT ${f.limite} OFFSET ${f.deslocamento}`)) as unknown as PedidoDeTitular[];
+  const [t] = (await tx.execute(sql`SELECT count(*)::int AS n FROM data_subject_request p
+    ${filtro}`)) as unknown as { n: number }[];
+  return { linhas, total: t?.n ?? 0 };
+}
+
+export async function buscarPedido(tx: Tx, id: string): Promise<PedidoDeTitular | null> {
+  const r = await tx.execute(sql`SELECT ${colunasDoPedido}
+    FROM data_subject_request p LEFT JOIN app_user u ON u.id = p.user_id WHERE p.id = ${id}`);
+  return (r[0] as PedidoDeTitular | undefined) ?? null;
+}
+
+export async function inserirPedido(
+  tx: Tx,
+  p: {
+    nome: string;
+    email: string;
+    usuarioId: string | null;
+    tipo: string;
+    recebidoEm: string;
+    prazo: string;
+  },
+): Promise<string> {
+  const [r] = (await tx.execute(sql`INSERT INTO data_subject_request (requester_name,
+      requester_email, user_id, request_type, received_on, due_on)
+    VALUES (${p.nome}, ${p.email}, ${p.usuarioId}, ${p.tipo}, ${p.recebidoEm}::date,
+      ${p.prazo}::date)
+    RETURNING id`)) as unknown as { id: string }[];
+  if (!r) throw new Error("pedido não gravado");
+  return r.id;
+}
+
+/** Concluir ou recusar um pedido ainda `ABERTO`, na versão esperada (UF-07). */
+export async function responderPedido(
+  tx: Tx,
+  p: {
+    id: string;
+    rowVersion: number;
+    situacao: "CONCLUIDO" | "RECUSADO";
+    hoje: string;
+    resposta: string;
+  },
+): Promise<boolean> {
+  const r = await tx.execute(sql`UPDATE data_subject_request SET status = ${p.situacao},
+      answered_on = ${p.hoje}::date, response_summary = ${p.resposta}
+    WHERE id = ${p.id} AND row_version = ${p.rowVersion} AND status = 'ABERTO' RETURNING id`);
+  return r.length === 1;
+}
+
+/**
+ * 06 LG-20: os dados do titular que é usuário do sistema, conforme o inventário (06 §2.2). Sem senha,
+ * token, segredo do segundo fator nem valores do `audit_log` (que podem trazer dados de terceiros):
+ * da autoria vai a contagem por tabela e ação, com a primeira e a última data.
+ */
+export async function dadosDoTitular(tx: Tx, usuarioId: string) {
+  const [cadastro] = (await tx.execute(sql`SELECT u.name AS nome, u.email::text AS email,
+      u.phone AS telefone, u.role AS perfil, u.status AS situacao, c.legal_name AS cliente,
+      u.created_at AS "criadoEm", u.inactivated_at AS "inativadoEm",
+      coalesce(a.two_factor_enabled, false) AS "segundoFatorAtivo"
+    FROM app_user u LEFT JOIN client c ON c.id = u.client_id
+      LEFT JOIN auth_user a ON a.id = u.auth_user_id
+    WHERE u.id = ${usuarioId}`)) as unknown as Record<string, unknown>[];
+  if (!cadastro) return null;
+  const sessoes = await tx.execute(sql`SELECT s.created_at AS "criadaEm",
+      s.updated_at AS "ultimoUso", s.expires_at AS "expiraEm", s.ip_address AS ip,
+      s.user_agent AS navegador
+    FROM auth_session s JOIN app_user u ON u.auth_user_id = s.user_id
+    WHERE u.id = ${usuarioId} ORDER BY s.created_at`);
+  const eventos = await tx.execute(sql`SELECT event_type AS tipo, occurred_at AS em,
+      host(ip_address) AS ip, user_agent AS navegador
+    FROM security_event WHERE user_id = ${usuarioId} ORDER BY occurred_at`);
+  const assinaturas = await tx.execute(sql`SELECT document_type AS documento,
+      coalesce(pmoc_version_id, visit_report_version_id) AS "versaoId", signer_name AS nome,
+      signer_email::text AS email, signed_at AS "assinadoEm", signer_timezone AS fuso,
+      host(ip_address) AS ip, user_agent AS navegador, document_sha256 AS "hashDoDocumento",
+      acceptance_text_version AS "versaoDoAceite"
+    FROM document_signature WHERE signer_user_id = ${usuarioId} ORDER BY signed_at`);
+  const visitas = await tx.execute(sql`SELECT v.id, to_char(v.scheduled_date, 'YYYY-MM-DD') AS
+      "dataAgendada", v.status AS situacao, v.started_at AS "iniciadaEm",
+      v.device_started_at AS "iniciadaNoAparelhoEm", v.finished_at AS "finalizadaEm",
+      s.name AS local, c.legal_name AS cliente
+    FROM visit v JOIN site s ON s.id = v.site_id JOIN client c ON c.id = v.client_id
+    WHERE v.deleted_at IS NULL AND (v.technician_user_id = ${usuarioId}
+      OR v.started_by_user_id = ${usuarioId} OR v.finalized_by_user_id = ${usuarioId})
+    ORDER BY v.scheduled_date NULLS LAST, v.created_at`);
+  const autoria = await tx.execute(sql`SELECT table_name AS tabela, action AS acao,
+      count(*)::int AS registros, min(occurred_at) AS primeira, max(occurred_at) AS ultima
+    FROM audit_log WHERE actor_user_id = ${usuarioId}
+    GROUP BY table_name, action ORDER BY table_name, action`);
+  return { cadastro, sessoes, eventos, assinaturas, visitas, autoria };
+}
+
+/** TL-140 "Usuário do sistema": todos os usuários (ativos e inativos), pelo nome. */
+export async function usuariosParaSelecao(
+  tx: Tx,
+): Promise<{ id: string; nome: string; email: string; situacao: "ATIVO" | "INATIVO" }[]> {
+  return (await tx.execute(sql`SELECT id, name AS nome, email::text AS email, status AS situacao
+    FROM app_user ORDER BY name, email`)) as unknown as {
+    id: string;
+    nome: string;
+    email: string;
+    situacao: "ATIVO" | "INATIVO";
+  }[];
 }

@@ -1,7 +1,14 @@
 export { BLOQUEIO } from "./domain/bloqueio";
 export { SENHA_MAX, SENHA_MIN } from "./domain/senha";
 export { LIMITES_SESSAO, type Perfil } from "./domain/sessao";
-export type { DetalheUsuario, LinhaUsuario, UsuarioAcesso } from "./repo";
+export {
+  PRAZO_DO_PEDIDO_DIAS,
+  pedidoEmDestaque,
+  type SituacaoDoPedido,
+  TIPOS_DE_PEDIDO,
+  type TipoDePedido,
+} from "./domain/titular";
+export type { DetalheUsuario, LinhaUsuario, PedidoDeTitular, UsuarioAcesso } from "./repo";
 export type { AtualizarUsuarioInput, CriarUsuarioInput } from "./schemas";
 export {
   type AcessoDeps,
@@ -12,23 +19,30 @@ export {
   criarUsuario,
   definirSenha,
   ErroAcesso,
+  type ExportacaoDoTitular,
   encerrarMinhasSessoes,
+  exportarDadosDoTitular,
   type FiltroUsuariosInput,
   ganchosAuth,
   hashEmail,
   inativarUsuario,
   linkDeSenhaValido,
+  listarPedidosDeTitular,
   listarUsuarios,
+  listarUsuariosParaSelecao,
   type MinhaSessao,
   MOTIVO_MAX,
   minhaConta,
   minhasSessoes,
   obterUsuario,
+  PEDIDOS_POR_PAGINA,
   type ResultadoDefinirSenha,
   reativarUsuario,
   redefinirSegundoFator,
   reenviarLinkSenha,
+  registrarPedidoDeTitular,
   resolverSessao,
+  responderPedidoDeTitular,
   type SessaoResolvida,
   segundoFatorAtivoDesde,
   USUARIOS_POR_PAGINA,

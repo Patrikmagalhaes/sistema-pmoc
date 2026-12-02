@@ -89,6 +89,12 @@ export const ESTADOS = {
       icone: CloudOff,
     },
   },
+  /** TL-140 (03 `data_subject_request_status`); rótulos (UI). */
+  pedidoTitular: {
+    ABERTO: { rotulo: "Aberto", tom: "info", icone: Clock },
+    CONCLUIDO: { rotulo: "Concluído", tom: "success", icone: CheckCircle2 },
+    RECUSADO: { rotulo: "Recusado", tom: "neutral", icone: X },
+  },
   certificado: {
     VALIDO: { rotulo: "Válido", tom: "success", icone: ShieldCheck },
     A_VENCER: { rotulo: "Vence em {n} dias", tom: "warning", icone: ShieldAlert },

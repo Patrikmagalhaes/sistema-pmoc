@@ -7,6 +7,7 @@ import {
   Library,
   type LucideIcon,
   Menu,
+  ShieldCheck,
   Users,
   X,
 } from "lucide-react";
@@ -46,7 +47,11 @@ const MENU: Grupo[] = [
   },
   {
     titulo: "Configuração",
-    itens: [{ href: "/adm/empresa", rotulo: "Empresa e RT", icone: Briefcase }],
+    itens: [
+      { href: "/adm/empresa", rotulo: "Empresa e RT", icone: Briefcase },
+      // doc 08 §4.2.1 item 7: TL-140 (Etapa 10).
+      { href: "/adm/lgpd", rotulo: "Pedidos de titular (LGPD)", icone: ShieldCheck },
+    ],
   },
 ];
 

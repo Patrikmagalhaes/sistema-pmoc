@@ -13,6 +13,7 @@ import type { EmailSender } from "@/server/email";
 import { bloqueadaAte } from "./domain/bloqueio";
 import { validarSenha } from "./domain/senha";
 import { avaliarSessao, LIMITES_SESSAO, type Perfil } from "./domain/sessao";
+import { errosDoPedido, type NovoPedido, prazoDoPedido, type TipoDePedido } from "./domain/titular";
 import * as repo from "./repo";
 import {
   type AtualizarUsuarioInput,
@@ -35,8 +36,13 @@ export class ErroAcesso extends Error {
       | "NAO_ATIVO"
       | "MOTIVO_OBRIGATORIO"
       | "SEM_SEGUNDO_FATOR"
-      | "JA_EXISTE_ADM",
+      | "JA_EXISTE_ADM"
+      | "DADOS_INVALIDOS"
+      | "SENHA_INCORRETA"
+      | "SEM_USUARIO_DO_SISTEMA",
     message: string,
+    /** Erros por campo (UF-02), quando a falha é de validação. */
+    readonly campos?: Record<string, string>,
   ) {
     super(message);
   }
@@ -826,4 +832,162 @@ export async function encerrarMinhasSessoes(
     );
   }
   return remover.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pedidos de titular (TL-140; 06 §2.5, LG-20 a LG-25; 03 `data_subject_request`; AF-16)
+// Permissão: `usuario.gerenciar` (só ADM; a TL-140 é do ADM e trata dados de usuários).
+// ---------------------------------------------------------------------------------------------
+
+export const PEDIDOS_POR_PAGINA = 25;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** TL-140: lista com filtro opcional por situação, abertos primeiro pelo prazo. */
+export async function listarPedidosDeTitular(
+  ctx: RequestContext,
+  f: { situacao?: string | null; pagina?: string | null },
+  deps: Pick<AcessoDeps, "db">,
+): Promise<{ linhas: repo.PedidoDeTitular[]; total: number; pagina: number }> {
+  exigir(ctx);
+  const situacao =
+    f.situacao && ["ABERTO", "CONCLUIDO", "RECUSADO"].includes(f.situacao) ? f.situacao : null;
+  const pagina = Math.max(1, Number.parseInt(f.pagina ?? "1", 10) || 1);
+  const r = await deps.db.withTransaction(ctx, (tx) =>
+    repo.listarPedidos(tx, {
+      situacao,
+      limite: PEDIDOS_POR_PAGINA,
+      deslocamento: (pagina - 1) * PEDIDOS_POR_PAGINA,
+    }),
+  );
+  return { ...r, pagina };
+}
+
+/** TL-140 "Registrar pedido": cria em `ABERTO`, com o prazo calculado (LG-20). */
+export async function registrarPedidoDeTitular(
+  ctx: RequestContext,
+  input: NovoPedido & { usuarioId?: string | null },
+  hoje: string,
+  deps: Pick<AcessoDeps, "db">,
+): Promise<string> {
+  exigir(ctx);
+  const erros: Record<string, string> = errosDoPedido(input, hoje);
+  const usuarioId = input.usuarioId || null;
+  if (usuarioId && !UUID.test(usuarioId)) erros.usuarioId = "Usuário inválido.";
+  if (Object.keys(erros).length > 0) {
+    throw new ErroAcesso("DADOS_INVALIDOS", "Confira os campos destacados.", erros);
+  }
+  return deps.db.withTransaction(ctx, async (tx) => {
+    if (usuarioId && !(await repo.buscarPorId(tx, usuarioId))) {
+      throw new ErroAcesso("NAO_ENCONTRADO", "Usuário não encontrado.");
+    }
+    return repo.inserirPedido(tx, {
+      nome: input.nome.trim(),
+      email: input.email.trim(),
+      usuarioId,
+      tipo: input.tipo as TipoDePedido,
+      recebidoEm: input.recebidoEm,
+      prazo: prazoDoPedido(input.recebidoEm),
+    });
+  });
+}
+
+/** TL-140 "Concluir" / "Recusar": resposta obrigatória; `answered_on` = hoje (03 CHECK). */
+export async function responderPedidoDeTitular(
+  ctx: RequestContext,
+  input: { id: string; rowVersion: number; desfecho: "CONCLUIDO" | "RECUSADO"; resposta: string },
+  hoje: string,
+  deps: Pick<AcessoDeps, "db">,
+): Promise<void> {
+  exigir(ctx);
+  const resposta = input.resposta.trim();
+  if (!resposta) {
+    throw new ErroAcesso("DADOS_INVALIDOS", "Confira os campos destacados.", {
+      resposta: "Descreva o que foi respondido ou feito.",
+    });
+  }
+  await deps.db.withTransaction(ctx, async (tx) => {
+    const p = UUID.test(input.id) ? await repo.buscarPedido(tx, input.id) : null;
+    if (!p) throw new ErroAcesso("NAO_ENCONTRADO", "Pedido não encontrado.");
+    const ok = await repo.responderPedido(tx, {
+      id: p.id,
+      rowVersion: input.rowVersion,
+      situacao: input.desfecho,
+      hoje,
+      resposta,
+    });
+    if (!ok) {
+      throw new ErroAcesso(
+        "ALTERADO_POR_OUTRO",
+        "Este pedido foi alterado por outra pessoa. Recarregue a página.",
+      );
+    }
+  });
+}
+
+/** Arquivo do LG-20 (JSON; o PDF simples é desenhado a partir dele). */
+export interface ExportacaoDoTitular {
+  geradoEm: string;
+  pedido: { id: string; tipo: string; recebidoEm: string };
+  dados: NonNullable<Awaited<ReturnType<typeof repo.dadosDoTitular>>>;
+}
+
+/**
+ * TL-140 "Exportar dados do usuário" (LG-20, LG-24): só com `user_id` no pedido e com a senha de quem
+ * exporta (reautenticação, SEG-12). Grava `EXPORT_TITULAR` em `security_event` apontando o usuário
+ * exportado. O arquivo não fica guardado no sistema: vai direto para quem exportou.
+ */
+export async function exportarDadosDoTitular(
+  ctx: RequestContext,
+  input: { pedidoId: string; senha: string },
+  origem: Origem,
+  deps: Pick<AcessoDeps, "db" | "auth">,
+  agora = new Date(),
+): Promise<ExportacaoDoTitular> {
+  exigir(ctx);
+  const c = await deps.auth.$context;
+  return deps.db.withTransaction(ctx, async (tx) => {
+    const p = UUID.test(input.pedidoId) ? await repo.buscarPedido(tx, input.pedidoId) : null;
+    if (!p) throw new ErroAcesso("NAO_ENCONTRADO", "Pedido não encontrado.");
+    if (!p.usuarioId) {
+      throw new ErroAcesso(
+        "SEM_USUARIO_DO_SISTEMA",
+        "Informe o usuário do sistema no pedido para exportar os dados.",
+      );
+    }
+    const eu = ctx.userId ? await repo.buscarPorId(tx, ctx.userId) : null;
+    const conta = eu ? await c.internalAdapter.findCredentialAccount(eu.authUserId) : null;
+    const confere =
+      !!conta?.password &&
+      input.senha.length > 0 &&
+      (await c.password.verify({ hash: conta.password, password: input.senha }));
+    if (!confere) {
+      throw new ErroAcesso("SENHA_INCORRETA", "Senha incorreta.", { senha: "Senha incorreta." });
+    }
+    const dados = await repo.dadosDoTitular(tx, p.usuarioId);
+    if (!dados) throw new ErroAcesso("NAO_ENCONTRADO", "Usuário não encontrado.");
+    await repo.inserirEventoSeguranca(tx, {
+      tipo: "EXPORT_TITULAR",
+      userId: ctx.userId,
+      emailHash: null,
+      ip: origem.ip,
+      userAgent: origem.userAgent,
+      requestId: ctx.requestId,
+      entidade: { tipo: "app_user", id: p.usuarioId },
+    });
+    return {
+      geradoEm: agora.toISOString(),
+      pedido: { id: p.id, tipo: p.tipo, recebidoEm: p.recebidoEm },
+      dados,
+    };
+  });
+}
+
+/** TL-140 campo "Usuário do sistema" (busca de usuário). */
+export async function listarUsuariosParaSelecao(
+  ctx: RequestContext,
+  deps: Pick<AcessoDeps, "db">,
+): Promise<{ id: string; nome: string; email: string; situacao: "ATIVO" | "INATIVO" }[]> {
+  exigir(ctx);
+  return deps.db.withTransaction(ctx, (tx) => repo.usuariosParaSelecao(tx));
 }
