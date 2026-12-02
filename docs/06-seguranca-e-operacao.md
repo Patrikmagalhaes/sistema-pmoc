@@ -186,6 +186,14 @@ Definidos em `next.config.ts` (`headers()`) e no `proxy.ts` (CSP com nonce). Val
 | SEG-48 | Download de arquivo | `Content-Disposition: attachment` para tudo que não for PDF ou imagem exibida pelo próprio sistema; `Content-Type` sempre o gravado em `stored_file.mime_type`, nunca o informado no upload. | — |
 | SEG-49 | Verificação | Teste E2E que confere os cabeçalhos em `/login`, numa página ADM e numa rota de API. | — |
 
+**Implementação (Etapa 10, 02/12/2026; lacuna das Etapas 1 e 2 achada antes do go-live, GL-08):**
+- Regras em `src/lib/cabecalhos-seguranca.ts`. Fixos (SEG-40, 42 a 46) pelo `headers()` do `next.config.ts`, em páginas e APIs. CSP (SEG-41) montada no `proxy.ts` com nonce novo por requisição, posta no cabeçalho da requisição (o Next aplica o nonce nos próprios scripts) e na resposta. Só páginas recebem CSP; respostas de API não executam script.
+- Hosts: Supabase pela `SUPABASE_URL` (em `img-src`, `connect-src` e `frame-src`) e Sentry pela origem do `NEXT_PUBLIC_SENTRY_DSN` (só `connect-src`). Sem a variável, o host não entra.
+- `frame-src 'self'` + Supabase foi acrescentado à política do doc: o PDF do portal (TL-303/TL-305) é um `<iframe>` de `/api/arquivos/:id` (doc 08: "iframe no desktop"; o `<object>` usado até a Etapa 9 cairia no `object-src 'none'`), e no Storage essa rota redireciona para a URL assinada. Só essa rota responde `X-Frame-Options: SAMEORIGIN` e `frame-ancestors 'self'`; o resto é `DENY`/`'none'`. O texto de erro "Não foi possível exibir. Baixe o arquivo." (TL-303) saiu junto com o `<object>`: o iframe não avisa falha; o botão "Baixar PDF" continua ao lado.
+- Nonce exige renderização por requisição: o layout raiz chama `connection()`, então nenhuma página é pré-renderizada estática (antes, `/senha/esqueci` e a página 404 eram).
+- `'unsafe-eval'` só com `NODE_ENV=development` (`next dev`). `CSP_MODO=relatorio` troca para `Content-Security-Policy-Report-Only` (período de observação no preview, [A VALIDAR]); o padrão é a CSP ativa (GL-08).
+- SEG-49: `tests/e2e/cabecalhos.spec.ts` confere `/login` (também sem violação de CSP no console e com a página hidratada), `/adm` sem sessão, `/api/health` e `/senha/esqueci`.
+
 #### 1.4.3 Upload de arquivos
 
 | ID | Regra |

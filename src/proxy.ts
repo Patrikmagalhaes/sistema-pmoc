@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { montarCsp, nomeDoCabecalhoCsp, origem, origemDoSentry } from "@/lib/cabecalhos-seguranca";
 
 /** Cookie que guarda o token do link de senha depois de tirado da URL (06 SEG-16). */
 export const COOKIE_LINK_SENHA = "pmoc_link_senha";
@@ -26,9 +27,23 @@ export function proxy(request: NextRequest) {
     return res;
   }
 
+  // SEG-41: CSP com nonce novo a cada requisição. O Next lê a política do cabeçalho da requisição e
+  // põe o nonce nos próprios scripts; a resposta leva a mesma política.
+  const nonce = btoa(crypto.randomUUID());
+  const csp = montarCsp({
+    nonce,
+    supabase: origem(process.env.SUPABASE_URL),
+    sentry: origemDoSentry(process.env.NEXT_PUBLIC_SENTRY_DSN),
+    desenvolvimento: process.env.NODE_ENV === "development",
+  });
+  const cabecalhoCsp = nomeDoCabecalhoCsp(process.env.CSP_MODO);
+
   const headers = new Headers(request.headers);
   headers.set(HEADER_ROTA, pathname + request.nextUrl.search);
+  headers.set("x-nonce", nonce);
+  headers.set(cabecalhoCsp, csp);
   const res = NextResponse.next({ request: { headers } });
+  res.headers.set(cabecalhoCsp, csp);
   if (pathname.startsWith("/senha")) res.headers.set("Referrer-Policy", "no-referrer");
   return res;
 }

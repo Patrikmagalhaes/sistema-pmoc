@@ -1,5 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
+import { cabecalhosFixos } from "./src/lib/cabecalhos-seguranca";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -8,6 +9,8 @@ const nextConfig: NextConfig = {
   distDir: process.env.PMOC_NEXT_DIST || ".next",
   // `forbidden()` para o estado SEM_ACESSO com status 403 (04 §1.1 regra 2; CA-01.3).
   experimental: { authInterrupts: true },
+  // 06 §1.4.2: cabeçalhos fixos de páginas e APIs; a CSP com nonce sai do `proxy.ts`.
+  headers: async () => cabecalhosFixos(),
 };
 
 /**

@@ -53,14 +53,12 @@ export function BaixarPdf({
 export function VisualizadorPdf({ arquivoId, titulo }: { arquivoId: string; titulo: string }) {
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-1">
-      <object
-        data={`/api/arquivos/${arquivoId}`}
-        type="application/pdf"
+      {/* iframe (doc 08 TL-303/TL-305): a CSP proíbe `<object>` (SEG-41, `object-src 'none'`). */}
+      <iframe
+        src={`/api/arquivos/${arquivoId}`}
         title={titulo}
         className="hidden h-[75vh] w-full md:block"
-      >
-        <p className="p-4 text-body">Não foi possível exibir. Baixe o arquivo.</p>
-      </object>
+      />
       <p className="p-4 text-body md:hidden">
         No celular, use “Baixar PDF” para ler o documento antes de assinar.
       </p>

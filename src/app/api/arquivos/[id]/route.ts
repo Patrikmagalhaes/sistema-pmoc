@@ -20,6 +20,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       "content-disposition": "inline",
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-store",
+      // O PDF aparece num iframe do portal (TL-303/TL-305): só o próprio sistema emoldura (SEG-43).
+      "x-frame-options": "SAMEORIGIN",
+      "content-security-policy": "frame-ancestors 'self'",
     },
   });
 }
