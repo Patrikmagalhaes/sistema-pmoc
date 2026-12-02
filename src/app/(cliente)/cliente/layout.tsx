@@ -1,4 +1,4 @@
-import { type ReactNode, Suspense } from "react";
+import type { ReactNode } from "react";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { ROTULO_PERFIL } from "@/lib/formato";
 import { cabecalhoDoPortal } from "@/modules/clientes";
@@ -20,17 +20,14 @@ export default async function Layout({ children }: { children: ReactNode }) {
     cabecalhoDoPortal(s.ctx, deps),
   ]);
   return (
-    // useSearchParams do seletor de local pede Suspense no build.
-    <Suspense>
-      <PortalShell
-        cliente={cab?.nome ?? ""}
-        locais={cab?.locais ?? []}
-        nome={s.usuario.nome}
-        perfil={ROTULO_PERFIL.CLIENTE}
-        naoLidas={naoLidas}
-      >
-        {children}
-      </PortalShell>
-    </Suspense>
+    <PortalShell
+      cliente={cab?.nome ?? ""}
+      locais={cab?.locais ?? []}
+      nome={s.usuario.nome}
+      perfil={ROTULO_PERFIL.CLIENTE}
+      naoLidas={naoLidas}
+    >
+      {children}
+    </PortalShell>
   );
 }

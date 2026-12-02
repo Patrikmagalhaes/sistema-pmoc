@@ -385,12 +385,13 @@ export function RelatorioDoPainel({ r }: { r: RelatorioNaTela }) {
             titulo: "PDF",
             celula: (x) =>
               x.pdfArquivoId ? (
+                // Assinada: o PDF final com as evidências do cliente (RN-125; Etapa 9).
                 <a
-                  href={`/api/arquivos/${x.pdfArquivoId}`}
+                  href={`/api/arquivos/${x.pdfAssinadoArquivoId ?? x.pdfArquivoId}`}
                   className={buttonClasses({ variant: "tertiary", size: "sm" })}
                 >
                   <Download size={16} aria-hidden="true" />
-                  Baixar PDF
+                  {x.pdfAssinadoArquivoId ? "Baixar PDF assinado" : "Baixar PDF"}
                 </a>
               ) : (
                 "—"

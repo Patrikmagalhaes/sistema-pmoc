@@ -517,6 +517,8 @@ export interface VersaoDoPmoc {
   emitidaPor: string | null;
   motivo: string | null;
   pdfArquivoId: string;
+  /** PDF final com as evidências da assinatura do cliente (RN-125), quando assinada. */
+  pdfAssinadoArquivoId: string | null;
   assinadaPor: string | null;
   assinadaEm: Date | null;
 }
@@ -526,6 +528,7 @@ export async function listarVersoes(tx: Tx, pmocId: string): Promise<VersaoDoPmo
   const r = await tx.execute(sql`SELECT v.id, v.version_number AS numero, v.status AS situacao,
       v.is_current AS atual, v.issued_at AS "emitidaEm", u.name AS "emitidaPor",
       v.issue_reason AS motivo, v.pdf_file_id AS "pdfArquivoId",
+      v.client_signed_pdf_file_id AS "pdfAssinadoArquivoId",
       s.signer_name AS "assinadaPor", s.signed_at AS "assinadaEm"
     FROM pmoc_version v
     LEFT JOIN app_user u ON u.id = v.issued_by_user_id
@@ -750,17 +753,24 @@ export async function pmocsDoPortal(
   tx: Tx,
   f: { localId: string | null; soAguardando: boolean },
 ): Promise<PmocDoPortal[]> {
-  return (await tx.execute(sql`${SELECT_PMOC_DO_PORTAL}
+  return (
+    (await tx.execute(sql`${SELECT_PMOC_DO_PORTAL}
     WHERE p.deleted_at IS NULL AND p.status <> 'RASCUNHO'
       ${f.localId ? sql`AND c.site_id = ${f.localId}` : sql``}
       ${f.soAguardando ? sql`AND p.status = 'EMITIDO' AND pv.status = 'AGUARDANDO_ASSINATURA'` : sql``}
-    ORDER BY (p.status = 'HISTORICO'), c.start_date DESC, lower(s.name), p.id`)) as unknown as PmocDoPortal[];
+    ORDER BY (p.status = 'HISTORICO'), c.start_date DESC, lower(s.name), p.id`)) as unknown as PmocDoPortal[]
+  ).map(comDatas);
 }
+
+/** O driver devolve `timestamptz` como texto nas consultas cruas. */
+const data = (d: Date | string | null) => (d === null ? null : new Date(d));
+const comDatas = (p: PmocDoPortal): PmocDoPortal => ({ ...p, assinadoEm: data(p.assinadoEm) });
 
 export async function pmocDoPortal(tx: Tx, pmocId: string): Promise<PmocDoPortal | null> {
   const r = await tx.execute(sql`${SELECT_PMOC_DO_PORTAL}
     WHERE p.id = ${pmocId} AND p.deleted_at IS NULL AND p.status <> 'RASCUNHO'`);
-  return (r[0] as PmocDoPortal | undefined) ?? null;
+  const p = r[0] as PmocDoPortal | undefined;
+  return p ? comDatas(p) : null;
 }
 
 export interface VersaoDoPortal {
@@ -779,12 +789,93 @@ export interface VersaoDoPortal {
 
 /** TL-303: todas as versões, da mais nova (RN-163, RN-186, VP-4). */
 export async function versoesDoPortal(tx: Tx, pmocId: string): Promise<VersaoDoPortal[]> {
-  return (await tx.execute(sql`SELECT pv.id, pv.version_number AS numero, pv.status AS estado,
+  const r = await tx.execute(sql`SELECT pv.id, pv.version_number AS numero, pv.status AS estado,
       pv.is_current AS atual, pv.issued_at AS "emitidoEm", pv.pdf_file_id AS "pdfArquivoId",
       pv.pdf_sha256 AS "pdfSha256", pv.client_signed_pdf_file_id AS "pdfAssinadoArquivoId",
       pv.verification_code AS codigo, ds.signer_name AS "assinadoPor", ds.signed_at AS "assinadoEm"
     FROM pmoc_version pv
     LEFT JOIN document_signature ds ON ds.pmoc_version_id = pv.id
     WHERE pv.pmoc_id = ${pmocId}
-    ORDER BY pv.version_number DESC`)) as unknown as VersaoDoPortal[];
+    ORDER BY pv.version_number DESC`);
+  return (r as unknown as VersaoDoPortal[]).map((v) => ({
+    ...v,
+    emitidoEm: new Date(v.emitidoEm),
+    assinadoEm: data(v.assinadoEm),
+  }));
+}
+
+// ---------------------------------------------------------------- ficha atualizada (RN-131)
+
+export interface PmocParaFicha {
+  pmocId: string;
+  clienteId: string;
+  versao: number;
+  snapshot: unknown;
+}
+
+/** PMOC emitido (inclui `HISTORICO` emitido) e o retrato da versão atual; a RLS limita o cliente. */
+export async function pmocParaFicha(tx: Tx, pmocId: string): Promise<PmocParaFicha | null> {
+  const r = await tx.execute(sql`SELECT p.id AS "pmocId", pv.client_id AS "clienteId",
+      pv.version_number AS versao, pv.snapshot
+    FROM pmoc p
+    JOIN pmoc_version pv ON pv.pmoc_id = p.id AND pv.is_current
+    WHERE p.id = ${pmocId} AND p.deleted_at IS NULL AND p.status <> 'RASCUNHO'`);
+  return (r[0] as PmocParaFicha | undefined) ?? null;
+}
+
+/** Estado gravado de cada ocorrência (RN-150; CA-16.1). */
+export async function estadosDasOcorrencias(
+  tx: Tx,
+  pmocId: string,
+): Promise<{ equipamentoId: string; atividadeId: string; mes: number; estado: string }[]> {
+  return (await tx.execute(sql`SELECT equipment_id AS "equipamentoId",
+      pmoc_activity_id AS "atividadeId", month_index AS mes, status AS estado
+    FROM occurrence WHERE pmoc_id = ${pmocId}`)) as unknown as {
+    equipamentoId: string;
+    atividadeId: string;
+    mes: number;
+    estado: string;
+  }[];
+}
+
+/** Logo do cabeçalho, também para o CLIENTE (função da migração 0024). */
+export async function logoParaPdf(
+  tx: Tx,
+  arquivoId: string,
+): Promise<{ chave: string; mime: string } | null> {
+  const r = await tx.execute(sql`SELECT storage_key AS chave, mime_type AS mime
+    FROM app_logo_para_pdf(${arquivoId})`);
+  return (r[0] as { chave: string; mime: string } | undefined) ?? null;
+}
+
+/** DM-16: cada ficha gerada fica registrada (`pmoc_ficha_export`, bloco [I]). */
+export async function registrarFicha(
+  tx: Tx,
+  f: { pmocId: string; ate: Date; arquivoId: string; versaoApp: string; userId: string },
+): Promise<void> {
+  await tx.execute(sql`INSERT INTO pmoc_ficha_export (created_by_user_id, pmoc_id, data_as_of,
+      file_id, renderer_version)
+    VALUES (${f.userId}, ${f.pmocId}, ${f.ate.toISOString()}, ${f.arquivoId}, ${f.versaoApp})`);
+}
+
+export interface LinhaDaFicha {
+  equipamentoId: string;
+  tag: string;
+  tipo: string;
+  atividadeId: string;
+  titulo: string;
+  mes: number;
+  estado: string;
+}
+
+/** Aba "Ficha histórico" da TL-120 (RF-16.1; RN-150): estado gravado por equipamento × atividade × mês. */
+export async function fichaHistorico(tx: Tx, pmocId: string): Promise<LinhaDaFicha[]> {
+  return (await tx.execute(sql`SELECT e.id AS "equipamentoId", e.tag, t.name AS tipo,
+      pa.id AS "atividadeId", pa.title AS titulo, o.month_index AS mes, o.status AS estado
+    FROM occurrence o
+    JOIN equipment e ON e.id = o.equipment_id
+    JOIN equipment_type t ON t.id = e.equipment_type_id
+    JOIN pmoc_activity pa ON pa.id = o.pmoc_activity_id
+    WHERE o.pmoc_id = ${pmocId}
+    ORDER BY e.tag, pa.display_order, pa.id, o.month_index`)) as unknown as LinhaDaFicha[];
 }

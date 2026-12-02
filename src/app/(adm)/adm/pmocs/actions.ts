@@ -4,8 +4,10 @@ import { z } from "zod";
 import {
   alterarPeriodicidade,
   criarPmoc,
+  ErroFicha,
   ErroPmoc,
   emitirPmoc,
+  gerarFichaAtualizada,
   incluirAtividadeDaBiblioteca,
   incluirAtividadeNova,
   type MudancaNoPlano,
@@ -17,7 +19,7 @@ import {
 } from "@/modules/pmoc";
 import { sessionAction } from "@/server/action";
 import { getDatabase } from "@/server/db";
-import { emissaoDeps } from "@/server/emissao";
+import { emissaoDeps, fichaDeps } from "@/server/emissao";
 
 /** Resultado das actions de TL-112 "Criar PMOC" e TL-120: erro de regra com código e mensagem. */
 export type Resultado<T = object> =
@@ -167,3 +169,18 @@ export const incluirNovaAction = sessionAction
       ),
     ),
   );
+
+/** TL-120 aba "Ficha histórico": "Baixar ficha atualizada" (RF-16.2; RN-131; E-09.4). */
+export const gerarFichaAction = sessionAction
+  .inputSchema(z.object({ pmocId: z.string() }))
+  .action(async ({ parsedInput, ctx }): Promise<Resultado<{ arquivoId: string }>> => {
+    try {
+      return {
+        ok: true,
+        ...(await gerarFichaAtualizada(ctx.req, parsedInput.pmocId, fichaDeps())),
+      };
+    } catch (e) {
+      if (e instanceof ErroFicha) return { ok: false, codigo: e.codigo, mensagem: e.message };
+      throw e;
+    }
+  });

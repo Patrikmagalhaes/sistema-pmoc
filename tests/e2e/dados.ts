@@ -49,6 +49,13 @@ export const E2E = {
       senha: "frase longa do lancamento",
       perfil: "ADM",
     },
+    {
+      // Usuária do cliente do portal.spec (Etapa 9): o servidor a liga ao cliente do `popularPortal`.
+      nome: "Rita Cliente do Portal E2E",
+      email: "cliente.portal.e2e@exemplo.test",
+      senha: "frase longa da rita",
+      perfil: "CLIENTE",
+    },
   ],
   /** Dados de demonstração criados pelo servidor (`popularDemo`), lidos pelos specs. */
   demoFile: join(process.cwd(), "tmp", "e2e-demo.json"),

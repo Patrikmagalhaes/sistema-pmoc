@@ -2,8 +2,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assinarDocumento, ErroAssinatura } from "@/modules/assinaturas";
+import { ErroFicha, gerarFichaAtualizada } from "@/modules/pmoc";
 import { sessionAction } from "@/server/action";
 import { assinaturasDeps } from "@/server/assinaturas";
+import { fichaDeps } from "@/server/emissao";
 
 /** Resultado da TL-307: erro de regra com código estável e mensagem (UF-02; E-17.x). */
 export type Resultado<T = object> =
@@ -37,3 +39,18 @@ export const assinarDocumentoAction = sessionAction
       }
     },
   );
+
+/** TL-303 "Baixar ficha atualizada" (RF-16.2; RN-131; E-09.4). */
+export const gerarFichaAction = sessionAction
+  .inputSchema(z.object({ pmocId: z.string() }))
+  .action(async ({ parsedInput, ctx }): Promise<Resultado<{ arquivoId: string }>> => {
+    try {
+      return {
+        ok: true,
+        ...(await gerarFichaAtualizada(ctx.req, parsedInput.pmocId, fichaDeps())),
+      };
+    } catch (e) {
+      if (e instanceof ErroFicha) return { ok: false, codigo: e.codigo, mensagem: e.message };
+      throw e;
+    }
+  });

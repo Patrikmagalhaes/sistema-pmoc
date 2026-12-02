@@ -440,6 +440,7 @@ describe("TL-120 aba Versões e Baixar PDF (RN-016, RN-126, RN-163, RN-166, RN-1
         emitidaPor: "ADM Teste",
         motivo: null,
         pdfArquivoId: r.arquivoId,
+        pdfAssinadoArquivoId: null,
         assinadaPor: null,
         assinadaEm: null,
       },

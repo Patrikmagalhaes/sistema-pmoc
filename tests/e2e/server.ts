@@ -19,7 +19,7 @@ import { systemContext } from "../../src/server/context";
 import { createDatabase } from "../../src/server/db";
 import { memoryEmailSender } from "../../src/server/email";
 import { E2E, usuarioPorEmail } from "./dados";
-import { popularDemo, popularVisitasDoTecnico } from "./demo-dados";
+import { popularDemo, popularPortal, popularVisitasDoTecnico } from "./demo-dados";
 
 const freePort = () =>
   new Promise<number>((resolve, reject) => {
@@ -109,7 +109,19 @@ const tecnico = await popularVisitasDoTecnico(db, {
   tecnicoId: paula?.id as string,
   baseURL: E2E.baseURL,
 });
-writeFileSync(E2E.demoFile, JSON.stringify({ ...demo, tecnico }));
+// Portal do cliente (portal.spec): cliente próprio com PMOC emitido e relatório enviado.
+const portal = await popularPortal(db, {
+  storageDir: E2E.storageDir,
+  segredo: E2E.secret,
+  certKey: E2E.certKey,
+  tecnicoId: paula?.id as string,
+  baseURL: E2E.baseURL,
+});
+await db.withTransaction(systemContext(randomUUID()), (tx) =>
+  tx.execute(sql`UPDATE app_user SET client_id = ${portal.clienteId}
+    WHERE email = ${usuarioPorEmail("cliente.portal.e2e@exemplo.test").email}`),
+);
+writeFileSync(E2E.demoFile, JSON.stringify({ ...demo, tecnico, portal }));
 await db.close();
 
 const modoDoNext = process.env.E2E_NEXT === "start" ? "start" : "dev";

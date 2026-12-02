@@ -1,6 +1,6 @@
 import "server-only";
 import { VERSAO_APP } from "@/lib/versao-app";
-import type { EmissaoDeps } from "@/modules/pmoc";
+import type { EmissaoDeps, FichaDeps } from "@/modules/pmoc";
 import { chaveDeBase64 } from "./crypto";
 import { getDatabase } from "./db";
 import { getEnv } from "./env";
@@ -21,6 +21,16 @@ export function emissaoDeps(): EmissaoDeps {
     gerarPdf: gerarPdfPmoc,
     assinarPdf: assinarPdfComA1,
     urlVerificacao: (codigo) => new URL(`/verificar/${codigo}`, env.APP_URL).toString(),
+    versaoApp: VERSAO_APP,
+  };
+}
+
+/** Dependências da ficha atualizada (RN-131): banco, armazenamento, gerador do PDF e a versão do app. */
+export function fichaDeps(): FichaDeps {
+  return {
+    db: getDatabase(),
+    armazenamento: getArmazenamento(),
+    gerarPdf: gerarPdfPmoc,
     versaoApp: VERSAO_APP,
   };
 }

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { BaixarFicha } from "@/components/baixar-ficha";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
@@ -10,6 +11,7 @@ import { aceiteParaAssinar } from "@/modules/assinaturas";
 import { pmocDoPortal } from "@/modules/pmoc";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
+import { gerarFichaAction } from "../../actions";
 import { AssinarDocumento } from "../../assinar";
 import { BaixarPdf, comLocal, localDaUrl, type SP, VisualizadorPdf } from "../../comum";
 
@@ -69,7 +71,8 @@ export default async function PmocPage({
 
       <VisualizadorPdf arquivoId={pdfAtual} titulo={`${titulo}, versão ${atual.numero}`} />
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-end">
+        <BaixarFicha pmocId={pmoc.id} acao={gerarFichaAction} />
         <BaixarPdf
           arquivoId={pdfAtual}
           rotulo={atual.pdfAssinadoArquivoId ? "Baixar PDF assinado" : "Baixar PDF"}

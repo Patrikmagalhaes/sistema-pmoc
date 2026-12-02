@@ -7,7 +7,7 @@
 import { Document, Font, Image, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { ReactNode } from "react";
 import { APP_NAME } from "@/lib/brand";
-import { formatarData } from "@/lib/formato";
+import { formatarData, formatarDataHora } from "@/lib/formato";
 import { PERIODICIDADES } from "@/modules/biblioteca";
 import {
   blocosDeDozeMeses,
@@ -41,10 +41,12 @@ export interface EntradaPdfPmoc {
   snapshot: SnapshotPmocV1;
   /** `pmoc_version.version_number` (RN-187). */
   versao: number;
-  /** `pmoc_version.verification_code` (RN-187, INT-14). */
-  codigoVerificacao: string;
-  /** Link do rodapé para a TL-007 (`/verificar/{codigo}`). */
-  urlVerificacao: string;
+  /**
+   * `pmoc_version.verification_code` (RN-187, INT-14) e o link do rodapé para a TL-007. `null` na
+   * ficha atualizada (RN-131; VP-8): ela não é versão, e o código conferiria outro arquivo.
+   */
+  codigoVerificacao: string | null;
+  urlVerificacao: string | null;
   /** Data de geração do rodapé e do metadado do PDF (mesmo dado → mesmo PDF, RNF-07). */
   geradoEm: Date;
   logo: LogoDoPdf | null;
@@ -159,7 +161,16 @@ function Cabecalho({ e, logo }: { e: EntradaPdfPmoc; logo: LogoDoPdf | null }) {
 /** RNF-07 e INT-25: página, data de geração, TH-revisão (se houver), versão, código e o sistema. */
 function Rodape({ e }: { e: EntradaPdfPmoc }) {
   const id = identificacaoContrato(e.snapshot.contrato.th, e.snapshot.contrato.revisao);
-  const meio = [`PMOC gerado digitalmente em ${formatarData(e.geradoEm)}`, id, `v${e.versao}`]
+  // RN-131: a ficha atualizada traz "gerado em" e avisa que não é o documento assinado.
+  const meio = (
+    e.codigoVerificacao
+      ? [`PMOC gerado digitalmente em ${formatarData(e.geradoEm)}`, id, `v${e.versao}`]
+      : [
+          `Ficha atualizada gerada em ${formatarDataHora(e.geradoEm)}, sem assinatura`,
+          id,
+          `baseada na v${e.versao}`,
+        ]
+  )
     .filter(Boolean)
     .join(" · ");
   // A paginação é um `Text` fixo próprio: dentro do bloco do rodapé, o `render` desloca o bloco
@@ -169,9 +180,13 @@ function Rodape({ e }: { e: EntradaPdfPmoc }) {
       <View style={s.rodape} fixed>
         <View style={s.rodapeMeio}>
           <Text>{meio}</Text>
-          <Link src={e.urlVerificacao} style={s.rodapeLink}>
-            Código de verificação: {e.codigoVerificacao}
-          </Link>
+          {e.codigoVerificacao && e.urlVerificacao ? (
+            <Link src={e.urlVerificacao} style={s.rodapeLink}>
+              Código de verificação: {e.codigoVerificacao}
+            </Link>
+          ) : (
+            <Text>Registros até a data de geração. O PMOC assinado não muda.</Text>
+          )}
         </View>
         <Text style={[s.negrito, s.rodapeDireita]}>{APP_NAME}</Text>
       </View>

@@ -1,6 +1,7 @@
 import { Download, Fan, FileClock, History } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BaixarFicha } from "@/components/baixar-ficha";
 import { StatusBadge, Tag } from "@/components/status-badge";
 import { Alert } from "@/components/ui/alert";
 import { buttonClasses } from "@/components/ui/button";
@@ -16,9 +17,19 @@ import {
   ROTULO_PERIODICIDADE,
   UNIDADE_MAX,
 } from "@/modules/biblioteca";
-import { MOTIVO_MAX, obterPmoc, type PmocCompleto, type VersaoDoPmoc } from "@/modules/pmoc";
+import {
+  type EquipamentoDaFicha,
+  fichaDoPmoc,
+  LEGENDA_FICHA,
+  MOTIVO_MAX,
+  obterPmoc,
+  type PmocCompleto,
+  ROTULO_CELULA,
+  type VersaoDoPmoc,
+} from "@/modules/pmoc";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
+import { gerarFichaAction } from "../actions";
 import { EmitirPmoc } from "./emitir";
 import { Plano } from "./plano";
 
@@ -43,7 +54,7 @@ const thRevisao = (th: string | null, revisao: string | null) =>
 
 /**
  * TL-120 – PMOC (RF-10, RF-11; FL-08 passos 4–6). Template T-DETAIL com Tabs (doc 08 §7.3): Plano,
- * Cronograma e Versões e assinaturas; a emissão abre a TL-121. A ficha chega com RF-16.
+ * Cronograma, Versões e assinaturas e Ficha histórico (RF-16, Etapa 9); a emissão abre a TL-121.
  */
 export default async function PmocPage({
   params,
@@ -57,6 +68,7 @@ export default async function PmocPage({
   const p = await obterPmoc(s.ctx, id, { db: getDatabase() });
   if (!p) notFound();
   const aba = ABAS.some((a) => a.id === sp.aba) ? String(sp.aba) : "plano";
+  const ficha = aba === "ficha" ? await fichaDoPmoc(s.ctx, p.id, { db: getDatabase() }) : null;
   const th = thRevisao(p.th, p.revisao);
 
   return (
@@ -157,19 +169,22 @@ export default async function PmocPage({
       {aba === "cronograma" && <Cronograma p={p} />}
 
       {aba === "versoes" && <Versoes versoes={p.versoes} />}
-      {aba === "ficha" && (
-        <Card>
-          <EmptyState icone={History} titulo="A ficha aparece após a emissão." />
-        </Card>
-      )}
+      {aba === "ficha" &&
+        (p.situacao === "RASCUNHO" || !ficha ? (
+          <Card>
+            <EmptyState icone={History} titulo="A ficha aparece após a emissão." />
+          </Card>
+        ) : (
+          <FichaHistorico p={p} ficha={ficha} />
+        ))}
     </Page>
   );
 }
 
 /**
  * Aba "Versões e assinaturas" (TL-120; RN-016, RN-126): todas as versões, da mais nova para a mais
- * antiga, cada uma com o PDF assinado pelo RT por `/api/arquivos/{id}` (RN-171). "Baixar PDF assinado"
- * (cliente) e as notas de acompanhamento (RN-133) chegam com o portal (Etapa 9).
+ * antiga, cada uma com o PDF por `/api/arquivos/{id}` (RN-171): o assinado pelo cliente quando houver
+ * (Etapa 9), senão o assinado pelo RT.
  */
 function Versoes({ versoes }: { versoes: VersaoDoPmoc[] }) {
   return (
@@ -207,15 +222,17 @@ function Versoes({ versoes }: { versoes: VersaoDoPmoc[] }) {
       }}
       acao={{
         titulo: "PDF",
+        // "Baixar PDF assinado" (04 TL-120): o PDF final com as evidências do cliente (RN-125).
         celula: (v) => (
           <a
-            href={`/api/arquivos/${v.pdfArquivoId}`}
+            href={`/api/arquivos/${v.pdfAssinadoArquivoId ?? v.pdfArquivoId}`}
             target="_blank"
             rel="noopener"
             className={buttonClasses({ variant: "secondary", size: "sm" })}
           >
             <Download size={16} aria-hidden="true" />
-            Baixar PDF<span className="sr-only"> da versão {v.numero}</span>
+            {v.pdfAssinadoArquivoId ? "Baixar PDF assinado" : "Baixar PDF"}
+            <span className="sr-only"> da versão {v.numero}</span>
           </a>
         ),
       }}
@@ -339,6 +356,85 @@ function Cronograma({ p }: { p: PmocCompleto }) {
           Sem equipamento ativo, fora do cronograma: {fora.map((t) => t.nome).join(", ")}.
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Aba "Ficha histórico" (TL-120; RF-16.1; RN-150): grade por equipamento com o estado gravado de cada
+ * ocorrência e "Baixar ficha atualizada" (RN-131; FL-09).
+ */
+function FichaHistorico({ p, ficha }: { p: PmocCompleto; ficha: EquipamentoDaFicha[] }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <p className="text-small text-text-muted">
+          Legenda: {LEGENDA_FICHA.join(" · ")} · vazio – previsto. A ficha atualizada é um PDF novo,
+          sem assinatura; o PMOC assinado não muda (RN-131).
+        </p>
+        <BaixarFicha pmocId={p.id} acao={gerarFichaAction} />
+      </div>
+      {ficha.length === 0 && (
+        <Card>
+          <EmptyState titulo="Nenhuma ocorrência no cronograma." />
+        </Card>
+      )}
+      {ficha.map((e) => (
+        <Card key={e.id} titulo={e.tag} descricao={e.tipo}>
+          <div className="overflow-x-auto rounded-md border border-border-subtle">
+            <table className="w-full border-collapse text-body" aria-label={`Ficha de ${e.tag}`}>
+              <thead className="bg-surface-muted">
+                <tr>
+                  <th
+                    scope="col"
+                    className="sticky left-0 z-sticky min-w-56 border-b border-r border-border bg-surface-muted px-4 py-3 text-left text-h5 text-text-label"
+                  >
+                    Atividade
+                  </th>
+                  {p.calendario.map((m) => (
+                    <th
+                      key={m.indice}
+                      scope="col"
+                      className="border-b border-border px-2 py-3 text-center text-h5 font-semibold whitespace-nowrap text-text-label tabular-nums"
+                    >
+                      {mesAno(m.referencia)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {e.atividades.map((a) => (
+                  <tr key={a.id} className="border-b border-border-subtle last:border-b-0">
+                    <th
+                      scope="row"
+                      className="sticky left-0 z-sticky border-r border-border bg-surface px-4 py-2 text-left font-normal text-text"
+                    >
+                      {a.titulo}
+                    </th>
+                    {p.calendario.map((m) => {
+                      const estado = a.estados[m.indice] ?? "NAO_PREVISTA";
+                      return (
+                        <td
+                          key={m.indice}
+                          className={
+                            estado === "NOK" || estado === "PENDENTE"
+                              ? "px-2 py-2 text-center font-semibold text-danger-text"
+                              : estado === "OK"
+                                ? "px-2 py-2 text-center font-semibold text-success-text"
+                                : "px-2 py-2 text-center text-text-hint"
+                          }
+                        >
+                          {ROTULO_CELULA[estado]}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ))}
     </div>
   );
 }

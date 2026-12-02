@@ -18,13 +18,16 @@ import {
   salvarRt,
 } from "../../src/modules/empresa";
 import { criarEquipamento } from "../../src/modules/equipamentos";
+import { finalizarLancamento } from "../../src/modules/execucao";
 import { criarPmoc, emitirPmoc, obterPmoc } from "../../src/modules/pmoc";
+import { enviarRelatorio, obterRelatorio } from "../../src/modules/relatorios";
 import { agendarVisita } from "../../src/modules/visitas";
 import { buildContext, systemContext } from "../../src/server/context";
 import { chaveDeBase64 } from "../../src/server/crypto";
 import type { Database } from "../../src/server/db";
 import { assinarPdfComA1 } from "../../src/server/pdf/assinar";
 import { gerarPdfPmoc } from "../../src/server/pdf/pmoc";
+import { gerarPdfRelatorio } from "../../src/server/pdf/relatorio";
 import { armazenamentoLocal } from "../../src/server/storage";
 import { gerarPkcs12 } from "../fixtures/certificado";
 
@@ -316,4 +319,158 @@ export async function popularVisitasDoTecnico(
                        AND pa.title = 'Limpar filtros de ar' ORDER BY x.id LIMIT 1)))`),
   );
   return { visitaId: v.id, localNome, visitaAAgendarId: seguinte.id };
+}
+
+export interface PortalDemo {
+  clienteId: string;
+  pmocId: string;
+  relatorioId: string;
+  localNome: string;
+}
+
+/**
+ * Portal do cliente (Etapa 9, portal.spec): cliente próprio com local "Loja Portal", 1 split com uma
+ * atividade mensal, PMOC emitido, a visita do mês 1 lançada pelo ADM (executor: o técnico do app) com
+ * o relatório enviado para assinatura, e a visita do mês 2 agendada. Chamar depois de `popularDemo`.
+ */
+export async function popularPortal(
+  db: Database,
+  o: { storageDir: string; segredo: string; certKey: string; tecnicoId: string; baseURL: string },
+): Promise<PortalDemo> {
+  const adm = () =>
+    buildContext({
+      userId: SEED.admUserId,
+      role: "ADM",
+      requestId: randomUUID(),
+      source: "WEB_ADM",
+    });
+  const deps = { db };
+  const armazenamento = armazenamentoLocal(o.storageDir, o.segredo);
+  const { id: tipoId } = await criarTipo(
+    adm(),
+    { nome: "Split (portal)", sigla: "SPP", grupos: ["Padrão"] },
+    deps,
+  );
+  await incluirAtividade(
+    adm(),
+    {
+      tipoId,
+      titulo: "Limpar filtros do split",
+      natureza: "VERIFICACAO",
+      unidade: null,
+      exigeFoto: false,
+      periodicidade: "MM",
+      ordem: 1,
+    },
+    deps,
+  );
+  const grupoId = (await obterTipo(adm(), tipoId, deps))?.grupos[0]?.id as string;
+  const { id: clienteId } = await criarCliente(
+    adm(),
+    {
+      razaoSocial: "Loja Demonstração do Portal",
+      cnpj: cnpjDeDemonstracao("323456780001"),
+      endereco: ENDERECO,
+    },
+    deps,
+  );
+  const localNome = "Loja Portal";
+  const { id: localId } = await criarLocal(
+    adm(),
+    { clienteId, nome: localNome, endereco: ENDERECO },
+    deps,
+  );
+  await criarEquipamento(adm(), { localId, tipoId, grupoId, ambiente: "Salão de vendas" }, deps);
+  const hoje = new Date();
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const { id: contratoId } = await criarContrato(
+    adm(),
+    {
+      localId,
+      inicio: iso(new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth(), 1))),
+      fim: iso(new Date(Date.UTC(hoje.getFullYear() + 1, hoje.getMonth(), 0))),
+      art: "ART-PORTAL-1",
+    },
+    deps,
+  );
+  const { id: pmocId } = await criarPmoc(adm(), { contratoId, copiarDoAnterior: false }, deps);
+  const rowVersion = (await obterPmoc(adm(), pmocId, deps))?.rowVersion ?? 0;
+  await emitirPmoc(
+    adm(),
+    { pmocId, rowVersion },
+    {
+      db,
+      armazenamento,
+      chaveCertificado: chaveDeBase64(o.certKey),
+      gerarPdf: gerarPdfPmoc,
+      assinarPdf: assinarPdfComA1,
+      urlVerificacao: (c: string) => `${o.baseURL}/verificar/${c}`,
+      versaoApp: "demo",
+    },
+    hoje,
+  );
+
+  const [v1, v2] = (await db.withTransaction(adm(), (tx) =>
+    tx.execute(sql`SELECT id, row_version FROM visit
+      WHERE pmoc_id = ${pmocId} AND reference_month_index IN (1, 2)
+      ORDER BY reference_month_index`),
+  )) as unknown as { id: string; row_version: number }[];
+  if (!v1 || !v2) throw new Error("Visitas dos meses 1 e 2 não criadas na emissão.");
+  const ocorrencias = (await db.withTransaction(adm(), (tx) =>
+    tx.execute(sql`SELECT id FROM occurrence WHERE pmoc_id = ${pmocId} AND month_index = 1`),
+  )) as unknown as { id: string }[];
+  await finalizarLancamento(
+    adm(),
+    {
+      visitaId: v1.id,
+      registros: ocorrencias.map((x) => ({
+        ocorrenciaId: x.id,
+        resultado: "OK",
+        valorMedido: null,
+        requerCorretiva: false,
+        observacao: null,
+        rowVersion: null,
+      })),
+      observacoes: [],
+      dataDeExecucao: hojeEmSaoPaulo(hoje),
+      executorId: o.tecnicoId,
+    },
+    deps,
+    hoje,
+  );
+  const relatorio = {
+    db,
+    armazenamento,
+    gerarPdf: gerarPdfRelatorio,
+    urlVerificacao: (c: string) => `${o.baseURL}/verificar/${c}`,
+    versaoApp: "demo",
+  };
+  const lido = await obterRelatorio(adm(), { canal: "PAINEL", visitaId: v1.id }, relatorio);
+  await enviarRelatorio(
+    adm(),
+    {
+      canal: "PAINEL",
+      visitaId: v1.id,
+      rowVersion: lido.versao?.rowVersion as number,
+      texto: "Visita preventiva realizada. Filtros limpos e equipamento em operação.",
+    },
+    relatorio,
+  );
+  const proximoMes = new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth() + 1, 15));
+  await agendarVisita(
+    adm(),
+    {
+      id: v2.id,
+      rowVersion: v2.row_version,
+      data: iso(proximoMes),
+      horario: "09:30",
+      tecnicoId: o.tecnicoId,
+    },
+    deps,
+    hoje,
+  );
+  const [r] = (await db.withTransaction(adm(), (tx) =>
+    tx.execute(sql`SELECT id FROM visit_report WHERE visit_id = ${v1.id}`),
+  )) as unknown as { id: string }[];
+  return { clienteId, pmocId, relatorioId: r?.id as string, localNome };
 }

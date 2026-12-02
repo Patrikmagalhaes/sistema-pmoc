@@ -231,6 +231,7 @@ export async function confirmarEnvioAutorizadoNaTransacao(
  *   quando o arquivo é o PDF de uma versão enviada (o de versão retirada não é do cliente, RN-129;
  *   DFT-16). O técnico baixa o da versão atual pela rota do app (`/api/sync/v1/relatorio/pdf`).
  * - `*_ASSINADO_CLIENTE`: PDF final com as evidências (RN-125); ADM e o próprio cliente (RN-163, CA-27.2).
+ * - `FICHA_ATUALIZADA_PDF`: ADM e o próprio cliente (RF-16.2; RN-131).
  * - `COMPROVANTE_PDF`: ADM (TL-131) e o próprio cliente (TL-301 aba Realizadas; AF-10).
  */
 const LEITURA: Readonly<
@@ -239,6 +240,7 @@ const LEITURA: Readonly<
   LOGO_EMPRESA: "empresa.gerenciar",
   PMOC_PDF: "pmoc.ler",
   PMOC_PDF_ASSINADO_CLIENTE: "pmoc.ler",
+  FICHA_ATUALIZADA_PDF: "pmoc.ler",
   /** Etapa 7: o ADM vê as fotos no TL-132; o cliente, no relatório (Etapa 8/9). */
   FOTO: "visita.gerenciar",
   RELATORIO_PDF: "visita.ler",

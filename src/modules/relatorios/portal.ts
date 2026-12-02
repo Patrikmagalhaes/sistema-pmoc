@@ -85,8 +85,7 @@ export async function relatorioDoPortal(
       visivel,
       anteriores,
       podeAssinar:
-        visivel !== null &&
-        visivel.atual &&
+        visivel?.atual === true &&
         visivel.estado === "AGUARDANDO_ASSINATURA" &&
         can(ctx, "relatorio.assinar", { clientId: ctx.clientId }),
     };

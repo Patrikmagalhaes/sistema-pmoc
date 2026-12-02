@@ -1254,7 +1254,12 @@ Aba Ficha histórico: grade por equipamento com os estados da ocorrência (rótu
 **Implementação (Etapa 4, parte 7 – aba Versões e assinaturas):**
 - **Lista:** todas as `pmoc_version` do PMOC, da mais nova para a mais antiga (RN-016, RN-126), com versão (`v{n}` e a etiqueta "atual"), emitida em/por, motivo, estado (rótulos §1.5) e assinada pelo cliente em/por (`document_signature`; vazio até a Etapa 9). Em `RASCUNHO`: "Ainda não emitido."
 - **Baixar PDF:** abre `/api/arquivos/{pdf_file_id}` em nova aba (RN-171). O `PMOC_PDF` é servido ao `ADM` e ao `CLIENTE` dono (`pmoc.ler`, RN-163); para o `TECNICO` (RN-166), outro cliente (RN-162) ou id inexistente, 404. Não há regra própria de RN-147: o `PMOC_PDF` só existe para PMOC emitido.
-- **Depois:** "Baixar PDF assinado" (`client_signed_pdf_file_id`) e as notas de acompanhamento (RN-133), com o portal e as assinaturas (Etapa 9).
+- **Etapa 9:** a versão assinada pelo cliente troca o botão por "Baixar PDF assinado" (`client_signed_pdf_file_id`, o PDF final com as evidências). As notas de acompanhamento do PMOC (RN-133, "Registrar observação") continuam pendentes.
+
+**Implementação (Etapa 9 – aba Ficha histórico e ficha atualizada, RF-16; FL-09; RN-131):**
+- **Aba Ficha histórico** (só ADM): uma grade por equipamento (TAG e tipo), linhas = atividades, colunas = meses 1..N, com o estado gravado em `occurrence` (rótulos de RN-150: OK, NOK, Pendente, Ø; previsto = vazio). Em `RASCUNHO`: "A ficha aparece após a emissão."
+- **"Baixar ficha atualizada"** (TL-120 e TL-303; `gerarFichaAtualizada`, módulo `pmoc`): ADM ou o próprio cliente, PMOC emitido (inclui `HISTORICO` emitido); técnico, outro cliente e rascunho recebem 404. Gera um PDF novo com o **retrato da versão atual** (`pmoc_version.snapshot`) e o estado gravado de cada ocorrência até agora (CA-16.1); equipamento ou atividade incluídos depois da versão só entram quando o ADM emite nova versão (D-07 a). Sem assinatura do RT e **sem código de verificação** (a ficha não é versão, VP-8; o código conferiria outro arquivo na TL-007): o rodapé diz "Ficha atualizada gerada em {data e hora}, sem assinatura · baseada na v{n}" e "Registros até a data de geração. O PMOC assinado não muda." Cada ficha gera `stored_file` (`FICHA_ATUALIZADA_PDF`, do cliente do PMOC) e `pmoc_ficha_export` (DM-16). Falha: E-09.4, nada gravado.
+- Na tela, o botão gera o PDF e mostra o link "Abrir a ficha gerada às {hh:mm}" (abrir aba nova depois da espera é bloqueado pelos navegadores). O logo do cabeçalho vem de `app_logo_para_pdf` (migração 0024), porque a RLS de `stored_file` o esconde do cliente.
 
 #### TL-121 – Emissão do PMOC (diálogo)
 - **Objetivo:** conferir e emitir (FL-08 passos 7–12; FL-09 nova versão).

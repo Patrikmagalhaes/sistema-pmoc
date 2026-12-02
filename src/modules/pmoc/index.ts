@@ -49,6 +49,14 @@ export {
   type SituacaoVerificada,
 } from "./domain/verificacao";
 export {
+  type EquipamentoDaFicha,
+  ErroFicha,
+  type FichaDeps,
+  fichaDoPmoc,
+  gerarFichaAtualizada,
+  MENSAGEM_FICHA,
+} from "./ficha";
+export {
   type PmocNoPortal,
   pmocDoPortal,
   pmocsDoPortal,

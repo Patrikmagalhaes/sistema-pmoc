@@ -387,6 +387,17 @@ const ACTIONS: Record<string, Caso> = {
     arquivo: "tests/integration/notificacoes.test.ts",
     teste: "DFT-13: marcar todas como lidas só alcança as do próprio usuário; filtro Não lidas",
   },
+  // Ficha atualizada (RF-16; RN-131): ADM e o cliente dono do PMOC; técnico e outro cliente, 404
+  "cliente#gerarFichaAction": {
+    tipo: "DOCUMENTO_DO_CLIENTE",
+    arquivo: "tests/integration/ficha.test.ts",
+    teste: "RN-162 / RN-166: cliente de outro PMOC e técnico recebem 404",
+  },
+  "adm/pmocs#gerarFichaAction": {
+    tipo: "DOCUMENTO_DO_CLIENTE",
+    arquivo: "tests/integration/ficha.test.ts",
+    teste: "RN-162 / RN-166: cliente de outro PMOC e técnico recebem 404",
+  },
   // Assinatura do cliente (TL-307; Etapa 9): só o próprio cliente; ADM e técnico, 403; outro cliente, 404
   "cliente#assinarDocumentoAction": {
     tipo: "DOCUMENTO_DO_CLIENTE",

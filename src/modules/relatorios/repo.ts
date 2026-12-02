@@ -628,7 +628,11 @@ export async function relatoriosDoPortal(
     WHERE ${filtro}
     ORDER BY v.execution_date DESC, r.id
     LIMIT ${f.limite} OFFSET ${f.deslocamento}`)) as unknown as RelatorioDoPortal[];
-  return { total: t?.total ?? 0, linhas };
+  // O driver devolve `timestamptz` como texto nas consultas cruas.
+  return {
+    total: t?.total ?? 0,
+    linhas: linhas.map((l) => ({ ...l, assinadoEm: l.assinadoEm && new Date(l.assinadoEm) })),
+  };
 }
 
 export interface CabecalhoNoPortal {
@@ -679,7 +683,7 @@ export interface VersaoNoPortal {
 
 /** TL-305: versões enviadas, da mais nova (a retirada não entra, DFT-16). */
 export async function versoesNoPortal(tx: Tx, relatorioId: string): Promise<VersaoNoPortal[]> {
-  return (await tx.execute(sql`SELECT rv.id, rv.version_number AS numero, rv.status AS estado,
+  const r = await tx.execute(sql`SELECT rv.id, rv.version_number AS numero, rv.status AS estado,
       rv.is_current AS atual, rv.sent_at AS "enviadoEm", rv.pdf_file_id AS "pdfArquivoId",
       rv.pdf_sha256 AS "pdfSha256", rv.client_signed_pdf_file_id AS "pdfAssinadoArquivoId",
       rv.verification_code AS codigo, ds.signer_name AS "assinadoPor", ds.signed_at AS "assinadoEm"
@@ -687,5 +691,10 @@ export async function versoesNoPortal(tx: Tx, relatorioId: string): Promise<Vers
     LEFT JOIN document_signature ds ON ds.visit_report_version_id = rv.id
     WHERE rv.visit_report_id = ${relatorioId}
       AND rv.status IN ('AGUARDANDO_ASSINATURA', 'ASSINADO_CLIENTE')
-    ORDER BY rv.version_number DESC`)) as unknown as VersaoNoPortal[];
+    ORDER BY rv.version_number DESC`);
+  return (r as unknown as VersaoNoPortal[]).map((v) => ({
+    ...v,
+    enviadoEm: new Date(v.enviadoEm),
+    assinadoEm: v.assinadoEm && new Date(v.assinadoEm),
+  }));
 }

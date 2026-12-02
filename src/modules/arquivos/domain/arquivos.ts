@@ -107,6 +107,8 @@ export const GERADOS = {
   /** PDF final com a página de evidências da assinatura do cliente (RN-125; 03 `client_signed_pdf_file_id`). */
   PMOC_PDF_ASSINADO_CLIENTE: { mime: "application/pdf", ext: "pdf" },
   RELATORIO_PDF_ASSINADO_CLIENTE: { mime: "application/pdf", ext: "pdf" },
+  /** Ficha atualizada do PMOC, sem assinatura (RN-131; 03 `pmoc_ficha_export`). */
+  FICHA_ATUALIZADA_PDF: { mime: "application/pdf", ext: "pdf" },
 } as const;
 
 export type ArquivoGerado = keyof typeof GERADOS;
