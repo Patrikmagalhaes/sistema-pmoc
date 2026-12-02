@@ -121,6 +121,10 @@ const next = spawn(
       EMAIL_DEV_DIR: join(process.cwd(), "tmp", "demo-emails"),
       STORAGE_DEV_DIR: join(process.cwd(), "tmp", "demo-armazenamento"),
       CERT_ENCRYPTION_KEY: E2E.certKey,
+      // Texto do relatório sem API e sem custo (05 §3.12, fornecedor ainda [A VALIDAR]); a chave
+      // vazia garante que nenhuma IA externa é chamada pela demonstração.
+      IA_RELATORIO: "demonstracao",
+      ANTHROPIC_API_KEY: "",
     },
   },
 );

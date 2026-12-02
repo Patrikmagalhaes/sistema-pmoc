@@ -32,6 +32,11 @@ const schema = z.object({
    * geração falha com a E-12.1 e o texto é escrito à mão (RNF-10.4). Vazia vale como ausente.
    */
   ANTHROPIC_API_KEY: z.string().optional(),
+  /**
+   * Quem gera o texto do relatório (05 §3.12, fornecedor [A VALIDAR]): `anthropic` (padrão) ou
+   * `demonstracao` (texto montado dos registros, sem API e sem custo; só fora de produção).
+   */
+  IA_RELATORIO: z.enum(["anthropic", "demonstracao"]).default("anthropic"),
 });
 
 export type Env = z.infer<typeof schema>;
