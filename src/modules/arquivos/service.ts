@@ -227,12 +227,16 @@ export async function confirmarEnvioAutorizadoNaTransacao(
  * - `LOGO_EMPRESA`: quem gerencia a empresa (RF-03).
  * - `PMOC_PDF`: ADM e o próprio cliente (RN-163); o técnico não vê o PMOC (RN-166). Só existe para PMOC
  *   emitido (RN-009), então RN-147 já vale.
+ * - `RELATORIO_PDF`: Etapa 8, só o ADM (TL-133, lista de versões). O técnico baixa o da versão atual pela
+ *   rota do app (`/api/sync/v1/relatorio/pdf`); o cliente, pelo portal na Etapa 9, que confere também
+ *   que a versão está enviada (o PDF de versão retirada não é do cliente, RN-129).
  */
 const LEITURA: Readonly<Record<string, "empresa.gerenciar" | "pmoc.ler" | "visita.gerenciar">> = {
   LOGO_EMPRESA: "empresa.gerenciar",
   PMOC_PDF: "pmoc.ler",
   /** Etapa 7: o ADM vê as fotos no TL-132; o cliente, no relatório (Etapa 8/9). */
   FOTO: "visita.gerenciar",
+  RELATORIO_PDF: "visita.gerenciar",
 };
 
 /**

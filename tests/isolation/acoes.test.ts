@@ -85,6 +85,15 @@ import {
   verificarEmissao,
 } from "../../src/modules/pmoc";
 import {
+  criarNovaVersaoDoRelatorio,
+  enviarRelatorio,
+  gerarTextoComIa,
+  previsualizarPdf,
+  registrarObservacaoDoRelatorio,
+  retirarDeAssinatura,
+  salvarTexto,
+} from "../../src/modules/relatorios";
+import {
   agendarVisita,
   cancelarVisita,
   criarVisitaAvulsa,
@@ -270,6 +279,28 @@ const ACTIONS: Record<string, Caso> = {
   ),
   "adm/visitas/[id]/lancamento#excluirFotoAction": soAdm((c) =>
     excluirFotoDoAdm(c, { fotoId: S.visitBId }, d),
+  ),
+  // Relatório da visita pelo painel (TL-133; Etapa 8): o canal PAINEL é só do ADM
+  "adm/visitas/[id]/relatorio#gerarTextoAction": soAdm((c) =>
+    gerarTextoComIa(c, { canal: "PAINEL", visitaId: S.visitBId, rowVersion: 1 }, d),
+  ),
+  "adm/visitas/[id]/relatorio#salvarTextoAction": soAdm((c) =>
+    salvarTexto(c, { canal: "PAINEL", visitaId: S.visitBId, rowVersion: 1, texto: "x" }, d),
+  ),
+  "adm/visitas/[id]/relatorio#previaAction": soAdm((c) =>
+    previsualizarPdf(c, { canal: "PAINEL", visitaId: S.visitBId, texto: "x" }, d),
+  ),
+  "adm/visitas/[id]/relatorio#enviarRelatorioAction": soAdm((c) =>
+    enviarRelatorio(c, { canal: "PAINEL", visitaId: S.visitBId, rowVersion: 1, texto: "x" }, d),
+  ),
+  "adm/visitas/[id]/relatorio#retirarAction": soAdm((c) =>
+    retirarDeAssinatura(c, { visitaId: S.visitBId, rowVersion: 1, motivo: null }, d),
+  ),
+  "adm/visitas/[id]/relatorio#registrarObservacaoAction": soAdm((c) =>
+    registrarObservacaoDoRelatorio(c, { visitaId: S.visitBId, nota: "x" }, d),
+  ),
+  "adm/visitas/[id]/relatorio#criarNovaVersaoAction": soAdm((c) =>
+    criarNovaVersaoDoRelatorio(c, { visitaId: S.visitBId, rowVersion: 1 }, d),
   ),
   // Biblioteca (TL-104, TL-105)
   "adm/tipos#criarTipoAction": soAdm((c) => criarTipo(c, nada, d)),

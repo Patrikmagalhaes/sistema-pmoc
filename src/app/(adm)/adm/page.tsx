@@ -350,8 +350,8 @@ export default async function PainelPage({ searchParams }: { searchParams: Promi
               rotulo="Registradas sem relatório enviado"
               linhas={semRelatorio.linhas}
               chave={(l) => l.visitaId}
-              // TL-133 (relatório) chega na Etapa 8; até lá, a visita.
-              href={(l) => `/adm/visitas/${l.visitaId}`}
+              // FL-20: o grupo leva ao TL-133.
+              href={(l) => `/adm/visitas/${l.visitaId}/relatorio`}
               colunas={[
                 { titulo: "Local", celula: (l) => l.localNome },
                 {
@@ -375,7 +375,7 @@ export default async function PainelPage({ searchParams }: { searchParams: Promi
               rotulo="Relatórios aguardando assinatura"
               linhas={aguardando.linhas}
               chave={(l) => l.visitaId}
-              href={(l) => `/adm/visitas/${l.visitaId}`}
+              href={(l) => `/adm/visitas/${l.visitaId}/relatorio`}
               colunas={[
                 { titulo: "Local", celula: (l) => l.localNome },
                 {

@@ -1,4 +1,4 @@
-import { ClipboardPen } from "lucide-react";
+import { ClipboardPen, FileText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
@@ -138,6 +138,13 @@ export default async function VisitaPage({ params }: { params: Promise<{ id: str
               >
                 <ClipboardPen size={16} aria-hidden="true" />
                 {lancamento === "CORRIGIR" ? "Corrigir registros" : "Lançar manualmente"}
+              </Link>
+            )}
+            {v.estado === "REGISTRADA" && (
+              // TL-133 (FL-12, FL-14): o relatório existe depois do registro (VR-1).
+              <Link href={`/adm/visitas/${v.id}/relatorio`} className={buttonClasses({})}>
+                <FileText size={16} aria-hidden="true" />
+                Relatório
               </Link>
             )}
           </>

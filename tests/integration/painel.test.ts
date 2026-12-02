@@ -56,14 +56,17 @@ async function enviarRelatorio(visitaId: string, enviadoEm: Date) {
         size_bytes, sha256)
       VALUES ('RELATORIO_PDF', ${c.clienteId}, ${`teste/${randomUUID()}.pdf`}, 'application/pdf', 10,
         ${"a".repeat(64)}) RETURNING id`;
+    // A versão nasce em rascunho e é enviada (0021: só as transições do doc 02 §7.6).
     const [r] = await tx`INSERT INTO visit_report (visit_id, status)
-      VALUES (${visitaId}, 'AGUARDANDO_ASSINATURA') RETURNING id`;
-    await tx`INSERT INTO visit_report_version (visit_report_id, version_number, status, is_current,
-        final_text, author_user_id, data_snapshot, pdf_file_id, pdf_sha256, renderer_version,
-        verification_code, sent_at, sent_by_user_id)
-      VALUES (${r?.id}, 1, 'AGUARDANDO_ASSINATURA', true, 'Texto', ${admCtx().userId}, '{}'::jsonb,
-        ${arq?.id}, ${"a".repeat(64)}, 'teste-1', ${randomUUID()}, ${enviadoEm.toISOString()},
-        ${admCtx().userId})`;
+      VALUES (${visitaId}, 'RASCUNHO') RETURNING id`;
+    const [vv] = await tx`INSERT INTO visit_report_version (visit_report_id, version_number, status,
+        is_current, author_user_id)
+      VALUES (${r?.id}, 1, 'RASCUNHO', true, ${admCtx().userId}) RETURNING id`;
+    await tx`UPDATE visit_report_version SET status = 'AGUARDANDO_ASSINATURA', final_text = 'Texto',
+        data_snapshot = '{}'::jsonb, pdf_file_id = ${arq?.id}, pdf_sha256 = ${"a".repeat(64)},
+        renderer_version = 'teste-1', verification_code = ${randomUUID()},
+        sent_at = ${enviadoEm.toISOString()}, sent_by_user_id = ${admCtx().userId}
+      WHERE id = ${vv?.id}`;
   });
 }
 

@@ -27,6 +27,11 @@ const schema = z.object({
   DATABASE_DIRECT_URL: z.url().optional(),
   /** SEG-29b: `Authorization: Bearer` das rotas `/api/cron/*` (a Vercel envia sozinha). Sem ele, 503. */
   CRON_SECRET: z.string().min(32).optional(),
+  /**
+   * 05 §3.12 / §3.13: chave da API da Anthropic (texto do relatório, RF-24). Só servidor. Sem ela, a
+   * geração falha com a E-12.1 e o texto é escrito à mão (RNF-10.4).
+   */
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof schema>;

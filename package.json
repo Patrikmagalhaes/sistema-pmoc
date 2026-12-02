@@ -26,6 +26,7 @@
     "spike:s06": "node --import tsx tests/spikes/s06/rodar.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "0.135.0",
     "@react-pdf/renderer": "4.9.0",
     "@serwist/next": "9.5.13",
     "@signpdf/signpdf": "3.3.0",

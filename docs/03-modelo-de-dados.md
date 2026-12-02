@@ -560,6 +560,8 @@ Blocos: `[P]`.
 
 Versão `ASSINADO_CLIENTE` é imutável (trigger); correção cria versão `n+1` em `RASCUNHO` (RN-130). Reenvio após retirada gera **novo** `stored_file` e substitui `pdf_file_id`; o PDF anterior continua em `stored_file` e o `audit_log` guarda o id antigo (DM-15).
 
+Triggers da migração 0021 (Etapa 8, 01/12/2026): a versão nasce `RASCUNHO` e atual; só as transições do doc 02 §7.6 (a retirada exige `app.actor_role = 'ADM'`, RN-129); fora de `RASCUNHO` as colunas `ai_*`, `final_text`, `data_snapshot`, `pdf_*`, `renderer_version`, `verification_code` e `sent_*` não mudam; a assinada só deixa de ser a atual; identidade da versão e `author_user_id` nunca mudam; `ai_generation_count` não diminui; `visit_report.status` e `current_version_number` acompanham a versão atual (VR-6). O reenvio depois da retirada gera também **novo** `verification_code` (o do PDF retirado deixa de ser encontrado na TL-007). `data_snapshot` segue `DadosDoRelatorioV1` (`src/modules/relatorios/domain/dados.ts`, `versaoDoEsquema: 1`).
+
 ### 2.10 Assinaturas do cliente
 
 #### `document_signature` – assinatura eletrônica simples

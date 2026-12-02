@@ -54,6 +54,12 @@ export const ESTADOS = {
     ASSINADO_CLIENTE: { rotulo: "Assinado", tom: "success", icone: FileCheck },
     SUBSTITUIDA: { rotulo: "Substituída", tom: "neutral", icone: Archive },
   },
+  /** `report_status` (04 §1.5), do relatório e da versão (TL-133, TL-205). */
+  relatorio: {
+    RASCUNHO: { rotulo: "Rascunho", tom: "neutral", icone: FilePen },
+    AGUARDANDO_ASSINATURA: { rotulo: "Aguardando assinatura", tom: "warning", icone: FileClock },
+    ASSINADO_CLIENTE: { rotulo: "Assinado", tom: "success", icone: FileCheck },
+  },
   visita: {
     A_AGENDAR: { rotulo: "A agendar", tom: "neutral", icone: CalendarClock },
     AGENDADA: { rotulo: "Agendada", tom: "info", icone: CalendarCheck },

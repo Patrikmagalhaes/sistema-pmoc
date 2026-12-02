@@ -7,6 +7,7 @@
  * `verificarDocumento` serve a tela pública TL-007 (RN-187; INT-14).
  */
 export {
+  codigoDeBytes,
   codigoImpresso,
   normalizarCodigo,
   TAMANHO_CODIGO,

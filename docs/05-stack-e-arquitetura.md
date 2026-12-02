@@ -382,6 +382,12 @@ Meta de cobertura: 90% em `domain/` e `autorizacao`; sem meta numérica no resto
 | Localização dos dados | A API permite escolher a geografia de processamento (`inference_geo`), mas **não há opção Brasil** conhecida; o processamento ocorre fora do país. Transferência internacional sob a LGPD [A VALIDAR – advogado] (ARQ-12). |
 | Falha | Texto manual permitido (RNF-10.4). |
 
+**Implementação (Etapa 8, 01/12/2026):**
+- Configuração `[A VALIDAR]` num lugar só, `src/modules/relatorios/domain/ia.ts`: modelo, esforço (`low`), `max_tokens`, tempo máximo (90 s, RNF-10.5), limites da SEG-65, versão do prompt (`relatorio-v1`) e o prompt (P6). Cliente em `src/server/ai/relatorio.ts`: uma chamada `beta.messages.parse` com saída estruturada (Zod), sem streaming (o texto é curto), uma nova tentativa do SDK e `fallbacks: "default"` (recusa por política tenta o modelo de reserva do servidor). Sem `ANTHROPIC_API_KEY`, a geração falha com a E-12.1.
+- Entrada: os dados da visita (`DadosDoRelatorioV1`) reduzidos ao que o texto usa — local (nome, cidade, UF), mês e data, equipamentos, atividades com OK/NOK, valor e unidade, "requer corretiva", observações e legendas. Sem nome de pessoas (LG-05), CNPJ ou endereço; e-mail e telefone digitados em texto livre viram `[contato removido]` (RN-172). Cada equipamento e atividade leva uma referência curta (`E1`, `A1`) que a saída aponta.
+- Saída: `resumo`, `equipamentos[{ref, situacao}]` e `necessidadesDeCorretiva[{ref, descricao}]`. O sistema monta o texto nas três seções do RF-24.2 seguindo o registro: referência que não existe é descartada (RNF-10.2) e toda atividade `NOK` ou "requer corretiva" entra nas necessidades, com texto padrão se a IA não a citou (CA-24.1). `ai_generated_text` guarda o texto montado, o mesmo que vai para o editor.
+- A IA roda fora da transação: a primeira confere permissão, estado, versão lida e os limites e conta a geração (a tentativa conta mesmo se a IA falhar); a segunda grava o resultado se a versão não mudou (E-12.7). O erro gravado em `ai_error_message` é um motivo curto, sem prompt nem resposta (LG-33).
+
 ### 3.13 Segredos e certificado do RT
 
 | Segredo | Onde fica |
@@ -446,7 +452,7 @@ Meta de cobertura: 90% em `domain/` e `autorizacao`; sem meta numérica no resto
 | `occurrence`, `visit_occurrence`, `visit_schedule_change` | via `site` ou `contract` |
 | `visit_report`, `document_signature`, `photo` | via `visit` ou documento de origem |
 | `pmoc_version`, `visit`, `visit_report_version`, `stored_file`, `visit_receipt` | coluna `client_id` própria (desnormalizada, AF-06) |
-| `notification` | `recipient_user_id = app.actor_user_id` (todos os perfis) |
+| `notification` | Leitura: `recipient_user_id = app.actor_user_id` (todos os perfis). Inclusão para outro usuário: `ADM` e `SISTEMA`; o `TECNICO` só `RELATORIO_AGUARDANDO_ASSINATURA`, ao enviar o relatório (RN-104; migração 0021, Etapa 8) |
 | `app_user` | `CLIENTE` vê só usuários do próprio cliente (nome de quem assinou, CA-14.2) |
 
 5. **Decidido (AF-06):** `client_id` desnormalizado (preenchido por trigger, imutável) em `pmoc_version`, `visit`, `visit_report_version`, `stored_file` e `visit_receipt`; as políticas dessas tabelas usam a própria coluna. Em `stored_file`, `client_id` nulo = arquivo sem cliente, nunca visível ao `CLIENTE`. O spike S-05 mede o desempenho com esse desenho.

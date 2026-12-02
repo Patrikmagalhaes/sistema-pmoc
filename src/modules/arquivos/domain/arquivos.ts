@@ -102,6 +102,8 @@ export const GERADOS = {
   PMOC_PDF: { mime: "application/pdf", ext: "pdf" },
   COMPROVANTE_PDF: { mime: "application/pdf", ext: "pdf" },
   COMPROVANTE_ASSINATURA_IMG: { mime: "image/png", ext: "png" },
+  /** PDF do relatório enviado para assinatura (RN-127; 03 `visit_report_version.pdf_file_id`). */
+  RELATORIO_PDF: { mime: "application/pdf", ext: "pdf" },
 } as const;
 
 export type ArquivoGerado = keyof typeof GERADOS;
