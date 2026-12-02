@@ -15,10 +15,13 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   atualizarUsuario,
   criarUsuario,
+  exportarDadosDoTitular,
   inativarUsuario,
   reativarUsuario,
   redefinirSegundoFator,
   reenviarLinkSenha,
+  registrarPedidoDeTitular,
+  responderPedidoDeTitular,
 } from "../../src/modules/acesso";
 import { prepararEnvio } from "../../src/modules/arquivos";
 import {
@@ -364,6 +367,26 @@ const ACTIONS: Record<string, Caso> = {
     redefinirSegundoFator(c, { id: S.admUserId } as never, nada, d),
   ),
   "adm/usuarios#reenviarLinkAction": soAdm((c) => reenviarLinkSenha(c, S.clientBUserId, d)),
+  // TL-140 Pedidos de titular (Etapa 10): só ADM (`usuario.gerenciar`)
+  "adm/lgpd#registrarPedidoAction": soAdm((c) =>
+    registrarPedidoDeTitular(
+      c,
+      { nome: "X", email: "x@x.test", tipo: "CORRECAO", recebidoEm: "2026-12-01" },
+      "2026-12-02",
+      d,
+    ),
+  ),
+  "adm/lgpd#responderPedidoAction": soAdm((c) =>
+    responderPedidoDeTitular(
+      c,
+      { id: S.clientBUserId, rowVersion: 1, desfecho: "RECUSADO", resposta: "x" },
+      "2026-12-02",
+      d,
+    ),
+  ),
+  "adm/lgpd#exportarDadosAction": soAdm((c) =>
+    exportarDadosDoTitular(c, { pedidoId: S.clientBUserId, senha: "x" }, nada, d),
+  ),
   // Minha conta (TL-005): todo perfil, só sobre o próprio usuário
   "conta#salvarMeusDadosAction": {
     tipo: "PROPRIO_USUARIO",
@@ -455,6 +478,17 @@ const ROTAS: Record<string, Caso> = {
     tipo: "SEM_SESSAO",
     arquivo: "tests/integration/jobs.test.ts",
     teste: "só o SISTEMA executa; ADM, TECNICO e CLIENTE recebem SEM_PERMISSAO",
+  },
+  // Monitor externo (06 OBS-50 a OBS-52): sem sessão e sem dado de nenhum cliente
+  health: {
+    tipo: "SEM_SESSAO",
+    arquivo: "tests/e2e/cabecalhos.spec.ts",
+    teste: "rota de API: cabeçalhos fixos, sem cache",
+  },
+  "health/ready": {
+    tipo: "SEM_SESSAO",
+    arquivo: "tests/integration/jobs.test.ts",
+    teste: "banco responde; degraded só quando o J-01 esperado ainda não rodou com sucesso",
   },
   // Contador do sino (TL-010; DFT-14): só as não lidas do próprio usuário
   notificacoes: {
