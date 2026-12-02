@@ -1,0 +1,64 @@
+name: backup
+# J-08 – backup externo diário (05 §3.9, §7.5; 06 §4.2, DSP-10 a DSP-13; runbook
+# docs/runbooks/restaurar-backup.md). `pg_dump` pela conexão direta com o papel `backup_ro` e cópia
+# dos arquivos novos do Storage, tudo cifrado com `age` ANTES de sair do runner, para o Cloudflare R2
+# (outra conta, com bucket lock). Heartbeat no Better Stack só se tudo deu certo (DSP-13).
+on:
+  schedule:
+    - cron: "0 5 * * *" # 02:00 em São Paulo (05:00 UTC) [A VALIDAR]
+  workflow_dispatch:
+    inputs:
+      todos_os_arquivos:
+        description: "Copiar todos os arquivos do Storage (primeira execução), não só os dos últimos 3 dias"
+        type: boolean
+        default: false
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # Segredos no ambiente `backup` do GitHub (06 §1.6), separados dos demais.
+    environment: backup
+    env:
+      PG_MAJOR: "17" # mesma versão maior do Postgres do Supabase [A VALIDAR no projeto]
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }} # backup_ro, conexão direta, sslmode=require
+      AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }} # chave PÚBLICA age (age1...)
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      SUPABASE_STORAGE_BUCKET: ${{ secrets.SUPABASE_STORAGE_BUCKET }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required # R2 não aceita os checksums novos do CLI
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }} # https://{conta}.r2.cloudflarestorage.com
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      HEARTBEAT_J08_URL: ${{ secrets.HEARTBEAT_J08_URL }}
+      TODOS: ${{ inputs.todos_os_arquivos && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ferramentas (pg_dump da versão do servidor e age)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-common age
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq "postgresql-client-${PG_MAJOR}"
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+
+      - name: Banco – pg_dump cifrado (DSP-10, DSP-11)
+        run: bash scripts/backup/banco.sh
+
+      - name: Arquivos – cópia dos objetos novos do Storage (05 §7.5; DSP-12)
+        run: bash scripts/backup/arquivos.sh
+
+      - name: Heartbeat (DSP-13)
+        if: success() && env.HEARTBEAT_J08_URL != ''
+        run: curl -fsS -m 10 -o /dev/null "$HEARTBEAT_J08_URL"

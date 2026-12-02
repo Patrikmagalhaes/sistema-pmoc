@@ -21,6 +21,48 @@ jobs:
         timeout-minutes: 20
       - run: pnpm audit --prod --audit-level=high
       - run: pnpm build
+  backup-ensaio:
+    # J-08 (06 DSP-10, DSP-11): o mesmo pg_dump do backup, com o papel backup_ro, cifrado com age e
+    # restaurado num banco novo; falha se a contagem de linhas de alguma tabela mudar
+    # (scripts/backup/ensaio.sh). O teste com o backup real do R2 é o trimestral (DSP-14, GL-13).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17 # mesma versão maior do Supabase [A VALIDAR no projeto]
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: pmoc }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s
+          --health-retries 10
+    env:
+      PG_MAJOR: "17"
+      DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/pmoc
+      DATABASE_OWNER_URL: postgres://pmoc_owner:owner@localhost:5432/pmoc
+      DATABASE_URL: postgres://app_rw:app@localhost:5432/pmoc
+      PMOC_OWNER_PASSWORD: owner
+      APP_RW_PASSWORD: app
+      BACKUP_RO_PASSWORD: backup
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Ferramentas (pg_dump da versão do servidor e age)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-common age
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq "postgresql-client-${PG_MAJOR}"
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: bash scripts/backup/ensaio.sh
+        env:
+          ORIGEM_BACKUP_URL: postgres://backup_ro:backup@localhost:5432/pmoc
+          ORIGEM_ADMIN_URL: postgres://postgres:postgres@localhost:5432/pmoc
+          ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
   e2e:
     # E2E (05 §3.11) com Postgres embutido e `next dev` no próprio runner, provisório até existir o
     # deploy de preview (Vercel): aí o alvo passa a ser o preview, com E2E_BASE_URL.
