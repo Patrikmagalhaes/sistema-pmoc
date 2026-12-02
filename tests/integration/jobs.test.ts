@@ -5,9 +5,16 @@
  * Os testes rodam em sequência sobre o mesmo banco: cada processamento alcança todas as ocorrências
  * do banco, como o job real.
  */
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { cancelarContrato } from "../../src/modules/clientes";
-import { notificarFalhaFinal, processamentoDiario, ultimasExecucoes } from "../../src/modules/jobs";
+import {
+  notificarFalhaFinal,
+  processamentoDiario,
+  ultimasExecucoes,
+  verificarProntidao,
+} from "../../src/modules/jobs";
 import {
   agendarProcessamentoDiario,
   aoFalharDeVez,
@@ -230,8 +237,20 @@ describe("fila sem worker permanente (J-07; S-03)", () => {
     const dia = new Date("2027-11-03T03:05:00Z"); // 00:05 em São Paulo
     expect(await agendarProcessamentoDiario(appUrl, dia)).toBeTruthy();
     expect(await agendarProcessamentoDiario(appUrl, dia)).toBeNull();
-    const r = await processarFila({ connectionString: appUrl, handlers: handlersDaFila(amb.db) });
+    // 06 §6.5 (monitor 3): o processamento diário que termina bem avisa o heartbeat uma vez.
+    let batidas = 0;
+    const monitor = createServer((_req, res) => {
+      batidas++;
+      res.end("ok");
+    });
+    await new Promise<void>((ok) => monitor.listen(0, "127.0.0.1", ok));
+    const porta = (monitor.address() as AddressInfo).port;
+    const r = await processarFila({
+      connectionString: appUrl,
+      handlers: handlersDaFila(amb.db, { heartbeatJ01: `http://127.0.0.1:${porta}/hb` }),
+    }).finally(() => monitor.close());
     expect(r).toMatchObject({ processados: 1, falhas: 0, motivo: "FILA_VAZIA" });
+    expect(batidas).toBe(1);
     const [j01] = await ultimasExecucoes(sysCtx(), amb.deps, "J-01", 1);
     expect(j01).toMatchObject({ status: "SUCESSO", tentativa: 1 });
     const vazia = await processarFila({
@@ -307,5 +326,23 @@ describe("falha final de job (05 §3.9; 06 OBS-24, OBS-36)", () => {
       codigo: "ERRO",
     }).catch((x: unknown) => x);
     expect((e as { codigo?: string }).codigo).toBe("SEM_PERMISSAO");
+  });
+});
+
+describe("prontidão para o monitor (06 OBS-51; DSP-06)", () => {
+  it("só o SISTEMA consulta", async () => {
+    for (const ctx of [admCtx(), technicianCtx(), clientCtx("A")]) {
+      const e = await verificarProntidao(ctx, amb.deps, new Date()).catch((x: unknown) => x);
+      expect((e as { codigo?: string }).codigo).toBe("SEM_PERMISSAO");
+    }
+  });
+
+  it("banco responde; degraded só quando o J-01 esperado ainda não rodou com sucesso", async () => {
+    // Os testes acima rodaram o J-01 agora (job_run usa a hora real).
+    expect(await verificarProntidao(sysCtx(), amb.deps, new Date())).toEqual({ degraded: false });
+    const daquiATresDias = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    expect(await verificarProntidao(sysCtx(), amb.deps, daquiATresDias)).toEqual({
+      degraded: true,
+    });
   });
 });

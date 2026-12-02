@@ -41,6 +41,21 @@ export async function ultimasExecucoes(tx: Tx, nome: string, limite: number): Pr
     FROM job_run WHERE job_name = ${nome} ORDER BY started_at DESC LIMIT ${limite}`)) as unknown as Execucao[];
 }
 
+/**
+ * OBS-51: `SELECT 1` com tempo máximo e a data (São Paulo) do início do último J-01 com sucesso. O
+ * `statement_timeout` vale só nesta transação (`set_config(..., true)`).
+ */
+export async function prontidao(tx: Tx, prazoMs: number): Promise<{ ultimoJ01: string | null }> {
+  await tx.execute(sql`SELECT set_config('statement_timeout', ${String(prazoMs)}, true)`);
+  await tx.execute(sql`SELECT 1`);
+  const [r] = (await tx.execute(sql`SELECT to_char(max(started_at) AT TIME ZONE 'America/Sao_Paulo',
+      'YYYY-MM-DD') AS ultimo
+    FROM job_run WHERE job_name = 'J-01' AND status = 'SUCESSO'`)) as unknown as {
+    ultimo: string | null;
+  }[];
+  return { ultimoJ01: r?.ultimo ?? null };
+}
+
 /** OBS-10: execução já terminada, registrada de uma vez (J-07, que só grava quando fez algo). */
 export async function registrarConcluida(
   tx: Tx,

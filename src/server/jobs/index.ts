@@ -5,6 +5,7 @@ import { type FalhaFinal, notificarFalhaFinal, processamentoDiario } from "@/mod
 import { systemContext } from "../context";
 import type { Database } from "../db";
 import type { Env } from "../env";
+import { enviarHeartbeat } from "../heartbeat";
 import { enfileirar, FILAS, type Fila, type HandlerDeJob } from "./fila";
 
 export { recusaCron } from "./cron";
@@ -36,8 +37,14 @@ export function agendarProcessamentoDiario(
   return enfileirar(url, FILAS.DIARIO, { hoje }, { singletonKey: `diario:${hoje}` });
 }
 
-/** O que cada fila executa (J-07). Cada job roda com o contexto `SISTEMA` (05 §4.2, item 6). */
-export function handlersDaFila(db: Database): Record<Fila, HandlerDeJob> {
+/**
+ * O que cada fila executa (J-07). Cada job roda com o contexto `SISTEMA` (05 §4.2, item 6). O
+ * processamento diário avisa o monitor do J-01 (06 §6.5, monitor 3) só quando termina sem erro.
+ */
+export function handlersDaFila(
+  db: Database,
+  opcoes: { heartbeatJ01?: string } = {},
+): Record<Fila, HandlerDeJob> {
   return {
     [FILAS.DIARIO]: async (job) => {
       await processamentoDiario(
@@ -45,6 +52,7 @@ export function handlersDaFila(db: Database): Record<Fila, HandlerDeJob> {
         { db },
         { hoje: String(job.data.hoje), tentativa: job.retryCount + 1 },
       );
+      await enviarHeartbeat(opcoes.heartbeatJ01, "J-01");
     },
   };
 }

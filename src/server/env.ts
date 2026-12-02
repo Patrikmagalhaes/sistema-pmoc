@@ -37,6 +37,11 @@ const schema = z.object({
    * `demonstracao` (texto montado dos registros, sem API e sem custo; só fora de produção).
    */
   IA_RELATORIO: z.enum(["anthropic", "demonstracao"]).default("anthropic"),
+  /**
+   * 06 §6.5 (monitor 3) / DSP-06: URL do heartbeat do Better Stack do processamento diário (J-01).
+   * Opcional; sem ela, nada é enviado. Só servidor: quem tem a URL consegue "bater o ponto" no lugar do job.
+   */
+  HEARTBEAT_J01_URL: z.url().optional(),
 });
 
 export type Env = z.infer<typeof schema>;

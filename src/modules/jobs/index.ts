@@ -14,4 +14,5 @@ export {
   type ResultadoDiario,
   registrarChamadaDaFila,
   ultimasExecucoes,
+  verificarProntidao,
 } from "./service";

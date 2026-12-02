@@ -698,6 +698,12 @@ Monitores no Better Stack (plano gratuito: 10 monitores e heartbeats, alerta por
 | 7 | Validade do certificado TLS e do domínio | Página/SSL [A VALIDAR: disponível no gratuito] |
 | 8 a 10 | Livres | — |
 
+**Implementação (Etapa 10, 02/12/2026):**
+- `GET /api/health` responde `{"status":"ok","version":...}` com a `VERSAO_APP` de `src/lib/versao-app.ts`; `GET /api/health/ready` responde `{"status":"ok","degraded":false|true}` ou `503 {"status":"indisponivel"}`. As duas com `Cache-Control: no-store`, fora do `proxy.ts` e sem sessão.
+- A checagem do banco (`verificarProntidao`, módulo `jobs`, só o ator `SISTEMA`) usa `statement_timeout` de 2 s na transação e um prazo de 2 s no servidor (para quando a conexão nem abre).
+- `degraded`: o último J-01 com `SUCESSO` em `job_run` (data de São Paulo do início) é anterior ao esperado. O esperado é o de hoje a partir das 06:00 de São Paulo (DSP-06) e o de ontem antes disso (`HORA_LIMITE_J01` em `src/modules/jobs/domain/saude.ts`).
+- Heartbeat do monitor 3: o J-07 chama `HEARTBEAT_J01_URL` (opcional) quando o processamento diário (J-01 e J-02) termina sem erro. Falha ao chamar o monitor vira só aviso no log, sem a URL, e não derruba o job. O monitor 4 (J-07) não foi ligado: o intervalo mínimo é [A VALIDAR] e ele não está entre os bloqueantes do GL-16.
+
 ### 6.6 O que monitorar primeiro (ordem de implementação)
 
 1. Sentry no servidor e no PWA (OBS-20).

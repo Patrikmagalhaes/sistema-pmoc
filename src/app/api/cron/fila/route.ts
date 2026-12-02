@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   try {
     const r = await processarFila({
       connectionString: urlDaFila(env),
-      handlers: handlersDaFila(db),
+      handlers: handlersDaFila(db, { heartbeatJ01: env.HEARTBEAT_J01_URL }),
       aoFalharDeVez: aoFalharDeVez(db),
     });
     await registrarChamadaDaFila(ctx, { db }, { iniciadoEm, ...r, erro: null });

@@ -10,6 +10,7 @@ import {
   type FalhaFinal,
   textoDeFalhaFinal,
 } from "./domain/execucao";
+import { j01Atrasado, PRAZO_PRONTIDAO_MS } from "./domain/saude";
 import * as repo from "./repo";
 
 /**
@@ -21,7 +22,7 @@ export interface JobsDeps {
   db: Database;
 }
 
-export type CodigoErroJobs = "SEM_PERMISSAO" | "DATA_INVALIDA";
+export type CodigoErroJobs = "SEM_PERMISSAO" | "DATA_INVALIDA" | "SEM_RESPOSTA";
 
 export class ErroJobs extends Error {
   constructor(
@@ -126,6 +127,33 @@ export function ultimasExecucoes(
 ): Promise<repo.Execucao[]> {
   exigirSistema(ctx);
   return deps.db.withTransaction(ctx, (tx) => repo.ultimasExecucoes(tx, nome, limite));
+}
+
+/**
+ * 06 OBS-51 (`/api/health/ready`): o banco responde em até 2 s? `degraded` diz se o J-01 esperado
+ * (DSP-06) já rodou; o detalhe não sai na resposta pública. Erro ou demora = exceção (a rota devolve 503).
+ */
+export async function verificarProntidao(
+  ctx: RequestContext,
+  deps: JobsDeps,
+  agora: Date,
+): Promise<{ degraded: boolean }> {
+  exigirSistema(ctx);
+  const leitura = deps.db.withTransaction(ctx, (tx) => repo.prontidao(tx, PRAZO_PRONTIDAO_MS));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const prazo = new Promise<never>((_, rejeitar) => {
+    timer = setTimeout(
+      () => rejeitar(new ErroJobs("SEM_RESPOSTA", "O banco não respondeu a tempo.")),
+      PRAZO_PRONTIDAO_MS,
+    );
+  });
+  try {
+    const { ultimoJ01 } = await Promise.race([leitura, prazo]);
+    return { degraded: j01Atrasado(agora, ultimoJ01) };
+  } finally {
+    clearTimeout(timer);
+    leitura.catch(() => {}); // a leitura que perdeu a corrida não vira rejeição solta
+  }
 }
 
 /**
