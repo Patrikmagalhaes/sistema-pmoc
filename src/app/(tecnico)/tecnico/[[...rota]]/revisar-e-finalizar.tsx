@@ -126,7 +126,10 @@ export function RevisarEFinalizar({ visitaId }: { visitaId: string }) {
       avisar.sucesso("Visita finalizada.");
       // A visita sai do aparelho na sincronização (PW-08); "Concluído": vai para o TL-205 (04 §4.5).
       void app.sincronizador.sincronizar();
-      navegar(caminho.relatorio(visitaId), { substituir: true });
+      // A aba "Finalizadas" fica por baixo do TL-205: o voltar leva a ela, não às telas de execução,
+      // que não valem mais para uma visita finalizada (telaAcima do TL-205).
+      navegar(caminho.minhasVisitas("finalizadas"), { substituir: true });
+      navegar(caminho.relatorio(visitaId));
     } catch (x) {
       setConfirmando(false);
       setErro(mensagemDaFinalizacao(x));
