@@ -104,6 +104,9 @@ export const GERADOS = {
   COMPROVANTE_ASSINATURA_IMG: { mime: "image/png", ext: "png" },
   /** PDF do relatório enviado para assinatura (RN-127; 03 `visit_report_version.pdf_file_id`). */
   RELATORIO_PDF: { mime: "application/pdf", ext: "pdf" },
+  /** PDF final com a página de evidências da assinatura do cliente (RN-125; 03 `client_signed_pdf_file_id`). */
+  PMOC_PDF_ASSINADO_CLIENTE: { mime: "application/pdf", ext: "pdf" },
+  RELATORIO_PDF_ASSINADO_CLIENTE: { mime: "application/pdf", ext: "pdf" },
 } as const;
 
 export type ArquivoGerado = keyof typeof GERADOS;

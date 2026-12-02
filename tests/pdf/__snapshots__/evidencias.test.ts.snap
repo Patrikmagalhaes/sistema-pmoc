@@ -1,0 +1,25 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`PDF final com a página de evidências (update incremental) > CA-14.1 / CA-26.1 / INT-12: nome, e-mail, data e hora com fuso, IP, user-agent, hash, código e aceite 1`] = `
+"Evidências da assinatura eletrônica
+Assinatura eletrônica simples feita no portal do cliente, com usuário autenticado.
+Documento
+Tipo PMOC
+Local Unidade Centro (L001)
+Versão v1
+Código de verificação ABCD-EFGH
+Assinante
+Nome Maria Cliente Fictícia
+E-mail maria@cliente.test
+Data e hora 02/12/2026 10:45:07 GMT-3 (America/Sao_Paulo)
+Endereço IP 203.0.113.7
+Navegador (user-agent) Mozilla/5.0 (Teste)
+Integridade
+Este é o resumo SHA-256 do documento aceito:
+0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+O documento aceito são as páginas anteriores a esta, sem alteração. Esta página foi acrescentada depois, sem modificar o documento
+aceito.
+Texto do aceite exibido (versão 1)
+Texto de aceite de teste, com acentuação: ação e ciência.
+Evidências registradas em 02/12/2026 10:45:07 GMT-3 (America/Sao_Paulo). Página acrescentada ao documento assinado. PMOC"
+`;

@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assinarDocumento } from "../../src/modules/assinaturas";
 import {
   type Cabecalhos,
   enviarOperacoes,
@@ -35,6 +36,7 @@ import {
 } from "../../src/modules/relatorios";
 import { agendarVisita } from "../../src/modules/visitas";
 import { buildContext } from "../../src/server/context";
+import { gerarPdfComEvidencias } from "../../src/server/pdf/evidencias";
 import { gerarPdfRelatorio } from "../../src/server/pdf/relatorio";
 import { type AmbienteDeEmissao, prepararEmissao } from "./fixture-emissao";
 import { admCtx } from "./helpers";
@@ -212,6 +214,26 @@ const versaoAtual = async (visitaId: string) => {
 };
 
 const rowVersion = async (visitaId: string) => (await versaoAtual(visitaId)).row_version as number;
+
+/** Assinatura real do cliente (Etapa 9, FL-17); devolve o nome de quem assinou. */
+async function assinarComoCliente(visitaId: string, clienteId: string): Promise<string> {
+  const v = await versaoAtual(visitaId);
+  const cliente = await amb.usuario("CLIENTE", clienteId);
+  const r = await assinarDocumento(
+    buildContext({
+      userId: cliente,
+      role: "CLIENTE",
+      clientId: clienteId,
+      requestId: REQ,
+      source: "PORTAL_CLIENTE",
+      ipAddress: "203.0.113.5",
+    }),
+    { tipo: "RELATORIO", versaoId: v.id, sha256: v.pdf_sha256, versaoDoAceite: "1", aceite: true },
+    { userAgent: null },
+    { db: amb.db, armazenamento: amb.arquivos.armazenamento, gerarPdfFinal: gerarPdfComEvidencias },
+  );
+  return r.nome;
+}
 
 beforeAll(async () => {
   amb = await prepararEmissao("pmoc_relatorio", AGORA);
@@ -622,17 +644,10 @@ describe("FL-14 pelo painel: retirar, observação, reenviar e nova versão (RF-
 
   it("RN-130 / VR-6: do assinado nasce a versão 2 em rascunho com o texto anterior; a assinada não muda", async () => {
     const v = await versaoAtual(c.visitaId);
-    // A assinatura do cliente é da Etapa 9: aqui o estado é posto pelo banco.
-    await amb.comoSistema(
-      (tx) => tx`UPDATE visit_report_version
-      SET status = 'ASSINADO_CLIENTE', client_signed_pdf_file_id = pdf_file_id,
-          client_signed_pdf_sha256 = pdf_sha256
-      WHERE id = ${v.id as string}`,
-    );
+    const assinante = await assinarComoCliente(c.visitaId, c.clienteId);
     const lida = await obterRelatorio(admCtx(), { canal: "PAINEL", visitaId: c.visitaId }, deps());
     expect(lida.acoes).toMatchObject({ criarNovaVersao: true, retirar: false });
-    // E-14.1: retirar o que o cliente acabou de assinar devolve quem assinou (sem assinatura
-    // gravada nesta etapa, "pelo cliente").
+    // E-14.1: retirar o que o cliente acabou de assinar devolve quem assinou.
     const e = await falha(
       retirarDeAssinatura(
         admCtx(),
@@ -643,7 +658,7 @@ describe("FL-14 pelo painel: retirar, observação, reenviar e nova versão (RF-
     expect(e).toMatchObject({
       codigo: "JA_ASSINADO",
       status: 409,
-      message: "O relatório acabou de ser assinado pelo cliente.",
+      message: `O relatório acabou de ser assinado por ${assinante}.`,
     });
     const r = await criarNovaVersaoDoRelatorio(
       admCtx(),
@@ -718,12 +733,7 @@ describe("TL-007 com o código do relatório (RN-187; INT-14; Etapa 8)", () => {
 
     const segundo = await enviar("Segundo envio.");
     const versao = await versaoAtual(c.visitaId);
-    await amb.comoSistema(
-      (tx) => tx`UPDATE visit_report_version
-      SET status = 'ASSINADO_CLIENTE', client_signed_pdf_file_id = pdf_file_id,
-          client_signed_pdf_sha256 = pdf_sha256
-      WHERE id = ${versao.id as string}`,
-    );
+    await assinarComoCliente(c.visitaId, c.clienteId);
     expect(await verificar(segundo)).toMatchObject({ documento: { situacao: "ASSINADO" } });
     await criarNovaVersaoDoRelatorio(
       admCtx(),
