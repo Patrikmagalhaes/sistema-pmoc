@@ -72,10 +72,13 @@ Cronometre do passo 1 ao 7 e anote em [historico-testes.md](historico-testes.md)
 5. **Decifre e restaure** (a chave privada vem do gerenciador de senhas para um arquivo temporário):
    ```bash
    age -d -i chave.txt -o pmoc.dump pmoc-AAAA-MM-DD.dump.age
-   pg_restore --exit-on-error --dbname=postgres://postgres:postgres@localhost:55432/pmoc pmoc.dump
+   pg_restore --list pmoc.dump | grep -Ev '^[0-9]+; [0-9]+ [0-9]+ SCHEMA - public ' > lista.txt
+   pg_restore --exit-on-error --use-list=lista.txt \
+     --dbname=postgres://postgres:postgres@localhost:55432/pmoc pmoc.dump
    ```
-   Restaure de um **arquivo**, não de um pipe: o `pg_restore` precisa ler o dump fora de ordem. Apague
-   `chave.txt` e `pmoc.dump` em seguida.
+   O banco novo já tem o esquema `public`, então a criação dele sai da lista (senão o `pg_restore`
+   para em `schema "public" already exists`); comentário e permissões do esquema continuam. Restaure
+   de um **arquivo**, não de um pipe. Apague `chave.txt`, `pmoc.dump` e `lista.txt` em seguida.
 6. **Confira**:
    ```sql
    SELECT count(*) FROM schema_migration;                  -- igual ao número de arquivos em db/migrations

@@ -31,7 +31,12 @@ RESTAURADO_URL="${ADMIN_URL%/*}/pmoc_restaurado"
 # Extensões e permissões de banco antes do dump (o dump por esquema não traz extensões).
 psql "$RESTAURADO_URL" -qAtX -v ON_ERROR_STOP=1 -f db/bootstrap.sql
 echo "pg_restore…"
-pg_restore --exit-on-error --dbname="$RESTAURADO_URL" "$DIR/restaurar.dump"
+# O banco novo já tem o esquema public (criado com o banco; o bootstrap põe as extensões nele): a
+# entrada "SCHEMA - public" do índice sai da lista; comentário e permissões do esquema continuam.
+pg_restore --list "$DIR/restaurar.dump" | grep -Ev '^[0-9]+; [0-9]+ [0-9]+ SCHEMA - public ' \
+  > "$DIR/lista.txt"
+pg_restore --exit-on-error --use-list="$DIR/lista.txt" --dbname="$RESTAURADO_URL" \
+  "$DIR/restaurar.dump"
 echo "Restauração: $(( $(date +%s) - inicio )) s"
 
 CONTAGEM="SELECT string_agg(format('%s=%s', t, (xpath('/row/n/text()',
