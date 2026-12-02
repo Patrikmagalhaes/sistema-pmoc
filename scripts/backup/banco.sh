@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # J-08, banco (06 DSP-10, DSP-11): pg_dump --format=custom pela conexão direta com o papel backup_ro,
-# cifrado com age no próprio pipe (o dump em claro nunca vai para o disco), enviado ao R2 com
-# manifesto (sha256 e tamanho) e conferido baixando de volta.
+# validado com pg_restore --list, cifrado com age ANTES de sair do runner, enviado ao R2 com manifesto
+# (sha256 e tamanho) e conferido baixando de volta. O dump vai para um arquivo (não para um pipe): em
+# pipe o formato custom sai sem os índices de dados e a restauração fora de ordem falha. O arquivo em
+# claro fica só no disco efêmero do runner e é apagado logo depois de cifrado.
 set -euo pipefail
 : "${BACKUP_DATABASE_URL:?}" "${AGE_RECIPIENT:?}" "${R2_ENDPOINT:?}" "${R2_BUCKET:?}"
 
@@ -12,8 +14,13 @@ ARQ="pmoc-${DATA}.dump.age"
 s3() { aws s3 --endpoint-url "$R2_ENDPOINT" --only-show-errors "$@"; }
 
 inicio=$(date +%s)
+echo "pg_dump…"
 pg_dump "$BACKUP_DATABASE_URL" --no-password --format=custom --schema=public --schema=pgboss \
-  | age -r "$AGE_RECIPIENT" -o "$DIR/$ARQ"
+  --file="$DIR/pmoc.dump"
+pg_restore --list "$DIR/pmoc.dump" > /dev/null # arquivo legível pelo pg_restore
+echo "cifrando…"
+age -r "$AGE_RECIPIENT" -o "$DIR/$ARQ" "$DIR/pmoc.dump"
+rm -f "$DIR/pmoc.dump"
 SHA=$(sha256sum "$DIR/$ARQ" | cut -d' ' -f1)
 BYTES=$(stat -c %s "$DIR/$ARQ")
 

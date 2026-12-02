@@ -14,16 +14,24 @@ age-keygen -o "$DIR/chave.txt" 2> /dev/null
 DESTINATARIO=$(age-keygen -y "$DIR/chave.txt")
 
 inicio=$(date +%s)
+# Mesmo caminho do banco.sh: dump em arquivo, validado, cifrado.
+echo "pg_dump (backup_ro)…"
 pg_dump "$ORIGEM_BACKUP_URL" --no-password --format=custom --schema=public --schema=pgboss \
-  | age -r "$DESTINATARIO" -o "$DIR/pmoc.dump.age"
+  --file="$DIR/pmoc.dump"
+pg_restore --list "$DIR/pmoc.dump" > /dev/null
+echo "cifrando e decifrando…"
+age -r "$DESTINATARIO" -o "$DIR/pmoc.dump.age" "$DIR/pmoc.dump"
+rm -f "$DIR/pmoc.dump"
+age -d -i "$DIR/chave.txt" -o "$DIR/restaurar.dump" "$DIR/pmoc.dump.age"
 
+echo "banco novo…"
 psql "$ADMIN_URL" -qAtX -c "DROP DATABASE IF EXISTS pmoc_restaurado" \
   -c "CREATE DATABASE pmoc_restaurado OWNER pmoc_owner"
 RESTAURADO_URL="${ADMIN_URL%/*}/pmoc_restaurado"
 # Extensões e permissões de banco antes do dump (o dump por esquema não traz extensões).
 psql "$RESTAURADO_URL" -qAtX -v ON_ERROR_STOP=1 -f db/bootstrap.sql
-age -d -i "$DIR/chave.txt" "$DIR/pmoc.dump.age" \
-  | pg_restore --exit-on-error --dbname="$RESTAURADO_URL"
+echo "pg_restore…"
+pg_restore --exit-on-error --dbname="$RESTAURADO_URL" "$DIR/restaurar.dump"
 echo "Restauração: $(( $(date +%s) - inicio )) s"
 
 CONTAGEM="SELECT string_agg(format('%s=%s', t, (xpath('/row/n/text()',

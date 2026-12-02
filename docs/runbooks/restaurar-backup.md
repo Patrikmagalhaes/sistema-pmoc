@@ -11,7 +11,7 @@ desastres DR-2, DR-4, DR-5 e DR-7 (06 §4.3).
 | Peça | Onde | O quê |
 |---|---|---|
 | Workflow | `.github/workflows/backup.yml`, todo dia às 05:00 UTC (02:00 em São Paulo) e à mão (`Run workflow`) | Roda `scripts/backup/banco.sh` e `scripts/backup/arquivos.sh` |
-| Banco | `daily/pmoc-{data}.dump.age` (e `monthly/` no dia 1) | `pg_dump --format=custom` dos esquemas `public` e `pgboss`, com o papel `backup_ro`, cifrado com `age` no próprio pipe |
+| Banco | `daily/pmoc-{data}.dump.age` (e `monthly/` no dia 1) | `pg_dump --format=custom` dos esquemas `public` e `pgboss`, com o papel `backup_ro`, validado com `pg_restore --list` e cifrado com `age` antes de sair do runner |
 | Manifesto | `manifest/{data}.json` | `sha256` e tamanho do arquivo cifrado, conferidos baixando de volta do R2 |
 | Arquivos | `files/{storage_key}.age` | Objetos do Storage registrados em `stored_file` nos últimos 3 dias, um a um, cifrados; o que já está no R2 é pulado |
 | Heartbeat | Better Stack, monitor 5 | Só é chamado se as duas partes terminaram sem erro (DSP-13) |
@@ -71,10 +71,11 @@ Cronometre do passo 1 ao 7 e anote em [historico-testes.md](historico-testes.md)
    ```
 5. **Decifre e restaure** (a chave privada vem do gerenciador de senhas para um arquivo temporário):
    ```bash
-   age -d -i chave.txt pmoc-AAAA-MM-DD.dump.age \
-     | pg_restore --exit-on-error --dbname=postgres://postgres:postgres@localhost:55432/pmoc
+   age -d -i chave.txt -o pmoc.dump pmoc-AAAA-MM-DD.dump.age
+   pg_restore --exit-on-error --dbname=postgres://postgres:postgres@localhost:55432/pmoc pmoc.dump
    ```
-   Apague `chave.txt` em seguida.
+   Restaure de um **arquivo**, não de um pipe: o `pg_restore` precisa ler o dump fora de ordem. Apague
+   `chave.txt` e `pmoc.dump` em seguida.
 6. **Confira**:
    ```sql
    SELECT count(*) FROM schema_migration;                  -- igual ao número de arquivos em db/migrations

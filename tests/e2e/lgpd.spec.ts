@@ -39,9 +39,11 @@ test("TL-140: registra o pedido, exporta os dados com a senha e conclui", async 
   const registrar = page.getByRole("dialog", { name: "Registrar pedido" });
   await registrar.getByLabel("Nome do titular").fill(tecnico.nome);
   await registrar.getByLabel("E-mail").fill(tecnico.email);
+  // Pelo e-mail: o acesso.spec renomeia este técnico (TL-005) antes deste spec no CI.
+  const opcao = registrar.locator("option", { hasText: `(${tecnico.email})` });
   await registrar
     .getByLabel(/Usuário do sistema/)
-    .selectOption({ label: `${tecnico.nome} (${tecnico.email})` });
+    .selectOption((await opcao.getAttribute("value")) ?? "");
   await registrar.getByLabel("Tipo").selectOption({ label: "Confirmação e acesso" });
   await registrar.getByLabel("Recebido em").fill("2026-11-30");
   await registrar.getByRole("button", { name: "Registrar pedido" }).click();
