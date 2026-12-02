@@ -257,6 +257,34 @@ export async function lerArquivo(
   id: string,
   deps: ArquivosDeps,
 ): Promise<{ mime: string; bytes: Buffer } | null> {
+  const a = await arquivoPermitido(ctx, id, deps);
+  if (!a) return null;
+  const bytes = await deps.armazenamento.ler(a.chave);
+  return bytes ? { mime: a.mime, bytes } : null;
+}
+
+/** 05 §3.7: validade da URL assinada de download [A VALIDAR]. */
+export const SEGUNDOS_URL_DE_LEITURA = 5 * 60;
+
+/**
+ * `/api/arquivos/:id` (05 §3.7; RN-171), mesma permissão de `lerArquivo`. Com o Storage de produção,
+ * devolve a URL assinada de 5 minutos (a rota redireciona; o arquivo não passa pela função, que limita
+ * a resposta). No armazenamento local, os bytes. `null` = não existe ou sem acesso (404, RN-162).
+ */
+export async function acessarArquivo(
+  ctx: RequestContext,
+  id: string,
+  deps: ArquivosDeps,
+): Promise<{ url: string } | { mime: string; bytes: Buffer } | null> {
+  const a = await arquivoPermitido(ctx, id, deps);
+  if (!a) return null;
+  const { urlDeLeitura } = deps.armazenamento;
+  if (urlDeLeitura) return { url: await urlDeLeitura(a.chave, SEGUNDOS_URL_DE_LEITURA) };
+  const bytes = await deps.armazenamento.ler(a.chave);
+  return bytes ? { mime: a.mime, bytes } : null;
+}
+
+async function arquivoPermitido(ctx: RequestContext, id: string, deps: ArquivosDeps) {
   if (!ehUuid(id)) return null;
   const a = await deps.db.withTransaction(ctx, async (tx) => {
     const f = await repo.buscarArquivo(tx, id);
@@ -271,8 +299,7 @@ export async function lerArquivo(
   if (!a || !acao || ctx.role === "TECNICO" || !can(ctx, acao, { clientId: a.clienteId })) {
     return null;
   }
-  const bytes = await deps.armazenamento.ler(a.chave);
-  return bytes ? { mime: a.mime, bytes } : null;
+  return a;
 }
 
 /**

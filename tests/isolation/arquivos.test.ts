@@ -4,7 +4,7 @@
  * memória: o que se testa é a permissão e a RLS, não o armazenamento.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type ArquivosDeps, lerArquivo } from "../../src/modules/arquivos";
+import { type ArquivosDeps, acessarArquivo, lerArquivo } from "../../src/modules/arquivos";
 import type { Armazenamento } from "../../src/server/storage";
 import {
   admCtx,
@@ -58,5 +58,24 @@ describe("arquivo sem cliente e tipos sem regra", () => {
   it("id inexistente ou malformado dá 404 sem consultar o armazenamento", async () => {
     expect(await lerArquivo(admCtx(), "00000000-0000-4000-8000-000000000000", deps)).toBeNull();
     expect(await lerArquivo(admCtx(), "../seed/a", deps)).toBeNull();
+  });
+});
+
+describe("Storage de produção: URL assinada só para quem pode ler (05 §3.7; RN-162)", () => {
+  const comUrl: ArquivosDeps = {
+    ...deps,
+    armazenamento: { ...emMemoria, urlDeLeitura: async (chave, s) => `https://s/${chave}?e=${s}` },
+  };
+
+  it("cliente dono e ADM recebem a URL de 5 minutos; outro cliente e o técnico, 404", async () => {
+    const a = await acessarArquivo(clientCtx("A"), SEED.fileAId, comUrl);
+    expect(a).toMatchObject({ url: expect.stringMatching(/\?e=300$/) });
+    expect(await acessarArquivo(admCtx(), SEED.fileBId, comUrl)).toHaveProperty("url");
+    expect(await acessarArquivo(clientCtx("A"), SEED.fileBId, comUrl)).toBeNull();
+    expect(await acessarArquivo(technicianCtx(), SEED.fileAId, comUrl)).toBeNull();
+  });
+
+  it("sem URL assinada (armazenamento local), entrega os bytes", async () => {
+    expect(await acessarArquivo(clientCtx("A"), SEED.fileAId, deps)).toHaveProperty("bytes");
   });
 });

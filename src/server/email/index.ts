@@ -38,6 +38,44 @@ export function memoryEmailSender(): EmailSender & { sent: EmailMessage[] } {
   };
 }
 
+/** O que o adaptador usa do cliente do Resend (os testes trocam por um falso). */
+export interface ClienteResend {
+  emails: {
+    send(p: { from: string; to: string; subject: string; text: string }): Promise<{
+      error: { name: string; statusCode: number | null } | null;
+    }>;
+  };
+}
+
+/** Falha do Resend: só nome e status, nunca destinatário nem conteúdo (LG-30). */
+export class ErroDeEnvioDeEmail extends Error {
+  constructor(
+    readonly codigo: string,
+    readonly status: number | null,
+  ) {
+    super(`Envio de e-mail recusado pelo provedor (${codigo}${status ? `, ${status}` : ""}).`);
+    this.name = "ErroDeEnvioDeEmail";
+  }
+}
+
+/**
+ * Produção (05 §3.10): Resend, só texto, do remetente configurado (domínio próprio com SPF e DKIM).
+ * Erro do provedor sobe como exceção (quem chama decide; nunca descarta em silêncio).
+ */
+export function resendEmailSender(cliente: ClienteResend, remetente: string): EmailSender {
+  return {
+    async send(msg) {
+      const { error } = await cliente.emails.send({
+        from: remetente,
+        to: msg.to,
+        subject: msg.subject,
+        text: msg.text,
+      });
+      if (error) throw new ErroDeEnvioDeEmail(error.name, error.statusCode);
+    },
+  };
+}
+
 /** Produção sem provedor configurado: falha no envio (nunca descarta o e-mail em silêncio). */
 export function unconfiguredEmailSender(): EmailSender {
   return {

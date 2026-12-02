@@ -7,6 +7,7 @@ export {
 } from "./domain/arquivos";
 export {
   type ArquivosDeps,
+  acessarArquivo,
   confirmarEnvioAutorizadoNaTransacao,
   confirmarEnvioNaTransacao,
   ErroArquivos,

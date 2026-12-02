@@ -292,6 +292,8 @@ Ver §3.10.
 
 **Implementação (Etapa 3):** a interface `Armazenamento` (`src/server/storage`) tem `urlDeEnvio` e `ler`. Sem projeto no Supabase, desenvolvimento e testes usam uma pasta local com o mesmo desenho: URL assinada de uso único, com prazo, tipo e tamanho, recebida por `PUT /api/arquivos/envio`, e objeto nunca sobrescrito. Em produção, até o Supabase entrar, o envio recusa. O preparo é `POST /api/arquivos` (§3.1; SEG-29a). O download por `/api/arquivos/:id` entrega os bytes no armazenamento local; com o Supabase, redireciona para a URL assinada.
 
+**Implementação (Etapa 10, 02/12/2026; decisão do usuário de incluir o adaptador de produção na Etapa 10):** `src/server/storage/supabase.ts`, pela API HTTP do Storage, sem biblioteca. Liga com `SUPABASE_URL` e `SUPABASE_SERVICE_KEY` (bucket em `SUPABASE_STORAGE_BUCKET`, padrão `arquivos`); sem elas, produção recusa como antes. URL de envio: `POST /object/upload/sign/{bucket}/{chave}` com `x-upsert: false` (a validade é a do Supabase; tamanho e tipo são conferidos na confirmação e pelo limite do bucket). Gravação do servidor: `POST /object/{bucket}/{chave}` sem sobrescrever (RN-126). Leitura no servidor: `GET /object/authenticated/...`. Download: `acessarArquivo` (módulo `arquivos`, mesma permissão de `lerArquivo`) devolve a URL assinada de 5 minutos e `/api/arquivos/:id` responde `302` para ela; o arquivo não passa pela função (limite de resposta da Vercel). Configuração no painel (operador): bucket privado, limite de tamanho de 50 MB e tipos `image/jpeg`, `image/png` e `application/pdf` (SEG-51, SEG-52). Validar com o projeto real: respostas de erro do Storage (o código às vezes vem só no corpo) e o CORS do `PUT` vindo do PWA [A VALIDAR].
+
 **Descartadas:** Cloudflare R2 como armazenamento principal (sem região no Brasil confirmada [A VALIDAR]; fica como destino de backup externo, §7.5); Vercel Blob (mais caro por GB em `gru1`: US$ 0,041 vs. US$ 0,0213 do Supabase).
 
 ### 3.8 Listagens e paginação (cliente grande)
@@ -352,6 +354,8 @@ Pendência: confirmar o pg-boss em modo "buscar sob demanda" (sem worker permane
 | E-mail (Resend) | Definir senha, recuperar senha e e-mails de segurança e ao operador (exceção a RN-100, decisão B4 a); código de MFA **não** é enviado por e-mail (06 SEG-06a) | Plano gratuito: 3.000 e-mails/mês, 100/dia. Pro: US$ 20/mês, 50.000/mês. O gratuito cobre o volume (estimativa: < 100 e-mails/mês). Domínio próprio com SPF e DKIM. |
 | Push do PWA | **Fase 2** (PRD §6) | No iOS, push web só para app adicionado à tela de início (iOS/iPadOS 16.4+). |
 | WhatsApp, SMS | Proibido (DEC-40) | — |
+
+**Implementação (Etapa 10, 02/12/2026):** `resend` 6.34.1. Em produção, com `RESEND_API_KEY` e `EMAIL_REMETENTE` (endereço no domínio verificado [A VALIDAR]), os e-mails de senha e segurança saem pelo Resend, só em texto; sem as duas, o envio recusa como antes. Erro do provedor sobe com o código e o status, sem destinatário nem conteúdo (LG-30). Em desenvolvimento continuam gravados em arquivo.
 
 ### 3.11 Testes
 

@@ -42,6 +42,22 @@ const schema = z.object({
    * Opcional; sem ela, nada é enviado. Só servidor: quem tem a URL consegue "bater o ponto" no lugar do job.
    */
   HEARTBEAT_J01_URL: z.url().optional(),
+  /** 05 §3.10: chave da API do Resend (e-mails de senha e segurança). Só servidor; vazia = ausente. */
+  RESEND_API_KEY: z.string().optional(),
+  /**
+   * Remetente dos e-mails, no domínio verificado no Resend (SPF e DKIM): ex.
+   * `Sistema PMOC <nao-responda@{dominio}>` [A VALIDAR: endereço].
+   */
+  EMAIL_REMETENTE: z.string().optional(),
+  /**
+   * 05 §3.7: projeto do Supabase (`https://{projeto}.supabase.co`). Com ele e a chave, o Storage de
+   * produção é usado; a CSP também libera esse host (SEG-41).
+   */
+  SUPABASE_URL: z.url().optional(),
+  /** Chave secreta do Supabase (`sb_secret_...` ou a `service_role` antiga). Só servidor (06 §1.6). */
+  SUPABASE_SERVICE_KEY: z.string().optional(),
+  /** Bucket **privado** dos arquivos (05 §3.7). */
+  SUPABASE_STORAGE_BUCKET: z.string().default("arquivos"),
 });
 
 export type Env = z.infer<typeof schema>;

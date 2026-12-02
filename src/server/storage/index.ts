@@ -3,6 +3,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { getEnv } from "../env";
+import { FORMATO_CHAVE } from "./chave";
+import { armazenamentoSupabase } from "./supabase";
 
 /**
  * Armazenamento de arquivos (05 §3.7). Em produção será o Supabase Storage (bucket privado); até o
@@ -21,6 +23,11 @@ export interface Armazenamento {
    * Arquivo gerado no servidor (ex.: PDF do PMOC). Nunca sobrescreve: chave já usada falha (RN-126).
    */
   gravar(chave: string, bytes: Uint8Array, mime: string): Promise<void>;
+  /**
+   * URL assinada de leitura, válida por `segundos` (só o Storage de produção; 05 §3.7). Sem ela, o
+   * download entrega os bytes pela própria rota.
+   */
+  urlDeLeitura?(chave: string, segundos: number): Promise<string>;
 }
 
 export type RecebimentoLocal = "OK" | "INVALIDO" | "EXPIRADO" | "JA_ENVIADO" | "TAMANHO" | "TIPO";
@@ -29,9 +36,6 @@ export type RecebimentoLocal = "OK" | "INVALIDO" | "EXPIRADO" | "JA_ENVIADO" | "
 export interface ArmazenamentoLocal extends Armazenamento {
   receber(token: string, bytes: Uint8Array, mime: string): Promise<RecebimentoLocal>;
 }
-
-/** SEG-50: a chave vem do servidor (`{kind}/{yyyy}/{mm}/{uuid}.{ext}`); nada fora disso vira caminho. */
-const FORMATO_CHAVE = /^[a-z_]+\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.[a-z0-9]{2,4}$/;
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
@@ -112,17 +116,28 @@ export function armazenamentoNaoConfigurado(): Armazenamento {
 
 let shared: Armazenamento | undefined;
 
-/** Instância única: local em desenvolvimento e teste; em produção, até o Supabase, recusa. */
+/**
+ * Instância única. Com `SUPABASE_URL` e `SUPABASE_SERVICE_KEY`, o Supabase Storage (05 §3.7). Sem eles:
+ * pasta local em desenvolvimento e teste; em produção, recusa (nunca grava no disco do servidor).
+ */
 export function getArmazenamento(): Armazenamento {
   if (!shared) {
     const env = getEnv();
-    shared =
-      process.env.NODE_ENV === "production"
-        ? armazenamentoNaoConfigurado()
-        : armazenamentoLocal(
-            env.STORAGE_DEV_DIR ?? join(process.cwd(), "tmp", "armazenamento"),
-            env.BETTER_AUTH_SECRET,
-          );
+    if (env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY) {
+      shared = armazenamentoSupabase({
+        url: env.SUPABASE_URL,
+        chave: env.SUPABASE_SERVICE_KEY,
+        bucket: env.SUPABASE_STORAGE_BUCKET,
+      });
+    } else {
+      shared =
+        process.env.NODE_ENV === "production"
+          ? armazenamentoNaoConfigurado()
+          : armazenamentoLocal(
+              env.STORAGE_DEV_DIR ?? join(process.cwd(), "tmp", "armazenamento"),
+              env.BETTER_AUTH_SECRET,
+            );
+    }
   }
   return shared;
 }

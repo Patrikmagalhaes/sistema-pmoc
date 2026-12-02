@@ -1,7 +1,8 @@
 import "server-only";
+import { Resend } from "resend";
 import { type AcessoDeps, ganchosAuth } from "@/modules/acesso";
 import { getDatabase } from "../db";
-import { fileEmailSender, unconfiguredEmailSender } from "../email";
+import { fileEmailSender, resendEmailSender, unconfiguredEmailSender } from "../email";
 import { getEnv } from "../env";
 import { type Auth, createAuth } from "./config";
 
@@ -15,9 +16,13 @@ export function getAuth() {
     const env = getEnv();
     const db = getDatabase();
     const ipHeaders = env.AUTH_IP_HEADERS.split(",").map((h) => h.trim().toLowerCase());
-    // Envio real (Resend, 05 §3.10) entra com as notificações; até lá, produção recusa o envio.
+    // Produção: Resend (05 §3.10); sem chave ou remetente, recusa o envio. Desenvolvimento: arquivo.
     const production = process.env.NODE_ENV === "production";
-    const email = production ? unconfiguredEmailSender() : fileEmailSender(env.EMAIL_DEV_DIR);
+    const email = !production
+      ? fileEmailSender(env.EMAIL_DEV_DIR)
+      : env.RESEND_API_KEY && env.EMAIL_REMETENTE
+        ? resendEmailSender(new Resend(env.RESEND_API_KEY), env.EMAIL_REMETENTE)
+        : unconfiguredEmailSender();
     const auth = createAuth({
       db,
       secret: env.BETTER_AUTH_SECRET,

@@ -163,5 +163,8 @@
 | Sentry, Better Stack e health checks, sem alerta ativo (só painéis) | 05 §7.6; 06 §6; AF-15 |
 | Pedidos de titular (TL-140) e exportação de dados | 06 §2.5; AF-16 |
 | Checklist de go-live | 06 §8.1 |
+| Cabeçalhos de segurança e CSP (lacuna das Etapas 1 e 2, achada em 02/12/2026) | 06 SEG-40 a SEG-49; GL-08 |
+| Adaptadores de produção: e-mail pelo Resend e arquivos no Supabase Storage (incluídos por decisão do usuário em 02/12/2026; até aqui, produção recusava por desenho) | 05 §3.7, §3.10 |
+| Páginas públicas de política de privacidade e termo de uso, com rascunho [A VALIDAR – advogado] (decisão do usuário em 02/12/2026) | 06 LG-50; GL-30 |
 
 **Pronto quando:** todos os itens **B** do checklist GL estão cumpridos.
