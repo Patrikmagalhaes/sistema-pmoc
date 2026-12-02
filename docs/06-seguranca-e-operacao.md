@@ -367,6 +367,7 @@ Cada pedido gera registro (data, titular, pedido, resposta, data da resposta) nu
 | LG-32 | Usuário aparece no log só pelo `userId` (uuid) e `role`. E-mail nunca. IP só em `security_event` e `audit_log` (tabelas com acesso restrito ao ADM), não no log da aplicação. |
 | LG-33 | Prompt e resposta da IA não vão para o log (já ficam no banco, RN-128). |
 | LG-34 | Teste automático: um teste de integração faz login, troca senha e envia um push; depois procura no log capturado os valores usados (senha, token, e-mail) e falha se encontrar. |
+| LG-34a | **Implementação (Etapa 10, 02/12/2026):** `tests/integration/logs.test.ts` captura o console e a saída padrão durante login errado e certo, troca de senha, recuperação com token e um `push` com conteúdo marcado (pelo serviço: a rota depende do contexto de requisição do Next), e falha se senha, token, e-mail ou o conteúdo aparecer. |
 | LG-35 | `beforeSend` do Sentry remove cabeçalhos `cookie` e `authorization`, `query string` das URLs de senha e corpo de requisições. |
 
 ### 2.8 Fornecedores e transferência internacional
