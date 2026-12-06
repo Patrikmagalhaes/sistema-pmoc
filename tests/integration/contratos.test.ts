@@ -415,7 +415,7 @@ describe("valor e reajuste (DEC-43; RN-195 a RN-197; E-06.8 a E-06.10)", () => {
           deps,
           AGORA,
         ),
-      ).rejects.toThrow(/percentual de reajuste (maior que 0 e até 100)/);
+      ).rejects.toThrow(/percentual de reajuste \(maior que 0 e até 100\)/);
     }
     const ipca = await novoContrato(l, "2027-01-01", "2027-12-31", { percentual: "5.00" });
     expect(await financeiro(ipca.id)).toEqual({
@@ -462,8 +462,8 @@ describe("valor e reajuste (DEC-43; RN-195 a RN-197; E-06.8 a E-06.10)", () => {
     );
     expect((await financeiro(c.id))?.percentual).toBe("6.50");
     const [a] = await owner`SELECT changed_fields, old_values, new_values, actor_role FROM audit_log
-      WHERE table_name = contract AND record_id = ${c.id} AND action = UPDATE
-        AND changed_fields @> ARRAY[adjustment_percent]`;
+      WHERE table_name = 'contract' AND record_id = ${c.id} AND action = 'UPDATE'
+        AND changed_fields @> ARRAY['adjustment_percent']`;
     expect(a?.actor_role).toBe("ADM");
     expect(a?.old_values).toMatchObject({ adjustment_percent: 5 });
     expect(a?.new_values).toMatchObject({ adjustment_percent: 6.5 });

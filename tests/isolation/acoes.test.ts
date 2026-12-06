@@ -746,7 +746,8 @@ describe("RN-196 / CA-07.7: valor, índice e % do contrato nunca saem para CLIEN
       });
     const citam = arquivos(raiz)
       .filter((p) =>
-        /total_value|adjustment_index|adjustment_percent/.test(readFileSync(p, "utf8")),
+        // Nome da coluna inteiro: o do enum (`contract_adjustment_index`) não conta.
+        /\b(total_value|adjustment_index|adjustment_percent)\b/.test(readFileSync(p, "utf8")),
       )
       .map((p) => relative(raiz, p).split(sep).join("/"));
     expect(citam).toEqual(["modules/clientes/repo.ts"]);
