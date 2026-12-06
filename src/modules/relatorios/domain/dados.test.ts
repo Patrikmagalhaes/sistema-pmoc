@@ -112,14 +112,19 @@ const saida = (p: Partial<SaidaDaIa> = {}): SaidaDaIa => ({
 });
 
 describe("entradaDaIa (RN-128, RN-172; 06 LG-05)", () => {
-  it("só dados da visita e do local: sem nomes de pessoas, CNPJ nem endereço", () => {
+  it("DEC-44: só dados da visita, sem nomes de pessoas nem dados do cliente ou do local", () => {
     const e = entradaDaIa(dados());
     const json = JSON.stringify(e);
     expect(json).not.toContain("Tânia");
     expect(json).not.toContain("11444777000161");
     expect(json).not.toContain("Rua A");
     expect(json).not.toContain("Frio Bom");
-    expect(e.local).toEqual({ nome: "Loja Centro", cidade: "São Paulo", uf: "SP" });
+    expect(json).not.toContain("Loja Centro");
+    expect(json).not.toContain("Cliente A");
+    expect(json).not.toContain("São Paulo");
+    expect(json).not.toContain('"SP"');
+    expect(json).not.toContain("01001000");
+    expect(Object.keys(e)).toEqual(["visita", "equipamentos"]);
     expect(e.visita).toEqual({ mesDeReferencia: "2026-11", dataDeExecucao: "2026-11-20" });
   });
 

@@ -33,7 +33,7 @@ const schema = z.object({
    */
   ANTHROPIC_API_KEY: z.string().optional(),
   /**
-   * Quem gera o texto do relatório (05 §3.12, fornecedor [A VALIDAR]): `anthropic` (padrão) ou
+   * Quem gera o texto do relatório (05 §3.12; DEC-44: Anthropic, Claude Sonnet 5.5): `anthropic` (padrão) ou
    * `demonstracao` (texto montado dos registros, sem API e sem custo; só fora de produção).
    */
   IA_RELATORIO: z.enum(["anthropic", "demonstracao"]).default("anthropic"),

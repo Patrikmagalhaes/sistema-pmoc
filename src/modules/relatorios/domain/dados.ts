@@ -1,6 +1,7 @@
 /**
  * Dados do relatório da visita (RF-24, RF-25; RN-127, RN-128; 03 §2.9 `data_snapshot`). Funções puras:
- * o retrato da visita, a entrada da IA (só dados da visita e do local, RN-128, RN-172) e a montagem
+ * o retrato da visita, a entrada da IA (só dados da visita, sem cliente nem local: RN-128, RN-172,
+ * DEC-44) e a montagem
  * do texto a partir da saída estruturada da IA (05 §3.12).
  *
  * A montagem garante a regra que não pode depender da IA: toda atividade `NOK` (não efetuada,
@@ -80,7 +81,6 @@ export interface AtividadeDoRelatorio {
 
 /** Referências curtas que a IA devolve: `E1`, `E2`... e `A1`, `A2`... na ordem do registro. */
 export interface EntradaDaIa {
-  local: { nome: string; cidade: string; uf: string };
   visita: { mesDeReferencia: string; dataDeExecucao: string };
   equipamentos: {
     ref: string;
@@ -120,14 +120,14 @@ export function semContato(texto: string | null): string | null {
 }
 
 /**
- * Só os dados da visita e os cadastrais do local (RN-128): sem nome, e-mail ou telefone de pessoas
- * (RN-172; LG-05: o nome do técnico não vai, o PDF o imprime a partir do retrato), sem CNPJ e sem
- * endereço completo, que o texto não usa.
+ * Só os dados da visita necessários ao texto (RN-128, RN-172; DEC-44): sem dados do cliente nem do
+ * local (nome, CNPJ, endereço, cidade, UF) e sem nome, e-mail ou telefone de pessoas (LG-05: o nome do
+ * técnico não vai). O cabeçalho do relatório, com o local e o técnico, é montado pelo sistema a partir
+ * do retrato, fora da IA.
  */
 export function entradaDaIa(d: DadosDoRelatorioV1): EntradaDaIa {
   let a = 0;
   return {
-    local: { nome: d.local.nome, cidade: d.local.cidade, uf: d.local.uf },
     visita: {
       mesDeReferencia: d.visita.mesReferencia.slice(0, 7),
       dataDeExecucao: d.visita.dataDeExecucao,

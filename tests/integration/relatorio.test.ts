@@ -293,6 +293,9 @@ describe("FL-12 pelo app: gerar, revisar e enviar (RF-24, RF-25; TL-205)", () =>
     expect(json).toContain("[contato removido]");
     expect(json).not.toContain("TECNICO"); // o nome do técnico (o da fixture é o papel)
     expect(json).not.toContain("@exemplo.test");
+    // DEC-44 / RN-172: nada do cliente nem do local (nome, endereço, cidade, UF) vai para a IA
+    expect(entrada).not.toHaveProperty("local");
+    expect(json).not.toMatch(/Unidade|Cliente |Palmeiras|Joinville|"SC"|89201000/);
     const atividades = entrada.equipamentos.flatMap((e) => e.atividades);
     expect(atividades.map((a) => [a.resultado, a.valor, a.requerCorretiva])).toEqual([
       ["NOK", null, false],
@@ -306,7 +309,7 @@ describe("FL-12 pelo app: gerar, revisar e enviar (RF-24, RF-25; TL-205)", () =>
     expect(v).toMatchObject({
       ai_generation_status: "GERADA",
       ai_model: "modelo-de-teste",
-      ai_prompt_version: "relatorio-v1",
+      ai_prompt_version: "relatorio-v2",
       ai_generation_count: 1,
     });
     expect(v.final_text).toBe(v.ai_generated_text);

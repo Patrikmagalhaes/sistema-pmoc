@@ -10,7 +10,7 @@ const ESPERA_MS = 1200;
 /**
  * Gerador **de demonstração** do texto do relatório (`IA_RELATORIO=demonstracao`): monta o texto a
  * partir dos registros da visita, sem chamar API externa e sem custo. Serve para ver o fluxo do
- * FL-12 na demonstração local enquanto o fornecedor da IA não é escolhido (05 §3.12 [A VALIDAR]).
+ * FL-12 na demonstração local sem gastar com a API (preferência do usuário; 05 §3.12).
  * Nunca é usado em produção (`relatorioDeps`).
  */
 export function geradorDeDemonstracao(esperaMs = ESPERA_MS): GeradorDeTexto {
@@ -25,8 +25,8 @@ export function geradorDeDemonstracao(esperaMs = ESPERA_MS): GeradorDeTexto {
         modelo: MODELO_DEMONSTRACAO,
         saida: {
           resumo:
-            `[Texto de demonstração, gerado sem IA] Visita de manutenção preventiva em ` +
-            `${e.local.nome} (${e.local.cidade}/${e.local.uf}) em ${dia}/${mes}/${ano}, com ` +
+            `[Texto de demonstração, gerado sem IA] Visita de manutenção preventiva ` +
+            `em ${dia}/${mes}/${ano}, com ` +
             `${e.equipamentos.length} equipamento(s) e ${atividades.length} atividade(s) registradas` +
             (nok > 0 ? `, das quais ${nok} não foram efetuadas.` : ", todas executadas."),
           equipamentos: e.equipamentos.map((q) => {
