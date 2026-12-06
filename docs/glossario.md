@@ -21,7 +21,7 @@
 | Prefixo | Significado | Onde é definido |
 |---|---|---|
 | `A`, `B`, `C`, `D` + nº (ex.: `A8`, `B12`) | Ambiguidade, dado inválido, erro do Anexo 1 e dado ausente encontrados nos PDFs antigos | Análise §7 |
-| `DEC-xx` | Decisão do usuário (não alterar sem nova decisão) | Análise §8 (DEC-01 a 32); PRD §1.3 (DEC-33 a 42) |
+| `DEC-xx` | Decisão do usuário (não alterar sem nova decisão) | Análise §8 (DEC-01 a 32); PRD §1.3 (DEC-33 a 42); PRD §1.4 (DEC-43 e 44, 06/12/2026) |
 | `P1`–`P7`, `Q1`–`Q9` | Pendências e perguntas abertas | Análise §10; PRD §10 |
 | `RF-xx`, `CA-xx.y` | Requisito funcional e seu critério de aceite | PRD §7 |
 | `RNF-xx` | Requisito não funcional | PRD §8 |
@@ -96,7 +96,7 @@
 | Compressor | Componente que comprime o fluido refrigerante e o faz circular no ciclo de refrigeração. | Título de atividade ("Verificação do funcionamento do compressor"). | Conhecimento técnico; análise §4.4 |
 | Comprovante de visita | Documento da visita assinado no local por um responsável presente (não precisa ser usuário). Não é o relatório da visita e não substitui a assinatura dele. Decisão A3 a, 21/10/2026. | RN-189; 05 §6.9; conteúdo mínimo: nome digitado, imagem da assinatura, data/hora e hash (decisão R2 2.9 a); tabela `visit_receipt` e tela TL-206; funciona sem internet (AF-10). | Decisão A3; doc 05 |
 | Condensadora (condensador) | Unidade (geralmente externa) que rejeita para o ambiente o calor retirado pelo evaporador. | Tipo "VRF Condensador", grupo "Condensadora"; títulos de atividade ("Limpeza condensador"). | Conhecimento técnico; análise §3.3, §4.2 |
-| Contrato | Vínculo da empresa executora com **um** local, com data de início, data de fim e nº de ART. Define a vigência do PMOC. | `contract`; `contract_status` = `A_INICIAR` (decisão A6), `VIGENTE`, `ENCERRADO`, `CANCELADO`; TL-112; FL-06. | DEC-03; DEC-06; RF-07; RN-142 |
+| Contrato | Vínculo da empresa executora com **um** local, com data de início, data de fim, nº de ART, valor total e índice de reajuste. Define a vigência do PMOC. | `contract`; `contract_status` = `A_INICIAR` (decisão A6), `VIGENTE`, `ENCERRADO`, `CANCELADO`; TL-112; FL-06. | DEC-03; DEC-06; DEC-43; RF-07; RN-142 |
 | Corrente (elétrica) | Intensidade de corrente consumida pelo equipamento, em ampères (A). | Atividade de natureza `MEDICAO` com unidade `A`; valor em `occurrence_record.measured_value`. | Conhecimento técnico; DEC-10; RF-08.2 |
 | CPF | Cadastro de Pessoas Físicas. | Não aceito como documento do cliente (DEC-17, CA-05.2). | DEC-17 |
 | CREA | Conselho Regional de Engenharia e Agronomia, onde a empresa e o profissional são registrados. | `executor_company.crea_registration`. | Conhecimento técnico; análise §2.1 |
@@ -159,10 +159,11 @@
 
 | Termo | Definição | Como aparece no sistema | Fonte |
 |---|---|---|---|
-| IA (relatório gerado por IA) | Texto do relatório da visita gerado automaticamente a partir dos dados registrados, revisado pelo técnico. | `visit_report_version.ai_generated_text`, `ai_model`, `ai_prompt_version`, `ai_generation_status` (`NAO_SOLICITADA`, `GERADA`, `FALHOU`); TL-205, TL-133. Prompt: P6 [A VALIDAR]. | DEC-09; DEC-31; DEC-38; RF-24; RNF-10 |
+| IA (relatório gerado por IA) | Texto do relatório da visita gerado automaticamente a partir dos dados registrados, revisado pelo técnico. | `visit_report_version.ai_generated_text`, `ai_model`, `ai_prompt_version`, `ai_generation_status` (`NAO_SOLICITADA`, `GERADA`, `FALHOU`); TL-205, TL-133. Modelo: Claude Sonnet 5.5 (`claude-sonnet-5-5`, DEC-44). Prompt: P6 [A VALIDAR]. | DEC-09; DEC-31; DEC-38; DEC-44; RF-24; RNF-10 |
 | ICP-Brasil | Infraestrutura de Chaves Públicas Brasileira, cadeia oficial de certificados digitais. | Certificado do RT (`rt_certificate`). Validador usado no teste: [A VALIDAR] (CA-13.1). | Conhecimento técnico; DEC-16 |
 | Idempotência | Garantia de que um envio repetido (ex.: após queda de conexão) não duplica dados. | Tabela `idempotency_key`; chave gerada no aparelho (PW-02). | RN-089; DM-22 |
 | Inativação | Tirar um registro de uso sem apagá-lo; continua no histórico e nos PDFs existentes. | `status = 'INATIVO'` (`active_status`) em usuário, tipo, grupo, atividade e equipamento. | RN-044; RN-048; RN-141; EL-3 |
+| Índice de reajuste | Indicador combinado no contrato para reajustar o valor: IGP-M, IPCA, INPC, sem reajuste ou percentual fixo (com o %). O sistema só guarda; não calcula reajuste. Só o ADM vê. | `contract.adjustment_index` (`contract_adjustment_index`: `IGP_M`, `IPCA`, `INPC`, `SEM_REAJUSTE`, `PERCENTUAL_FIXO`) e `contract.adjustment_percent`; TL-112. | DEC-43; RN-195 a RN-197 |
 | Instalação | Sinônimo de local nos PDFs ("Dados da instalação"). | Seção 1 do PMOC, preenchida com dados de `site`. | Análise §1.1 |
 | Intervalo k | Número de meses entre ocorrências de uma periodicidade: `MM`=1, `MB`=2, `MT`=3, `MS`=6, `MA`=12. | Função `periodicity_months(text)`; prevista quando `(m − 1) mod k = 0`. | DEC-04; DEC-05; RN-020; RN-023 |
 | Isolamento térmico | Revestimento que evita troca de calor e condensação em tubulações e gabinetes. | Títulos de atividade (VRF Condensador, Splitão). | Conhecimento técnico; análise §4.2, §4.5 |
@@ -304,6 +305,7 @@
 
 | Termo | Definição | Como aparece no sistema | Fonte |
 |---|---|---|---|
+| Valor total do contrato | Valor em reais de todo o período do contrato. Dado cadastral: o sistema não fatura nem cobra. Só o ADM vê; não vai para o portal, o app do técnico, o PDF nem a IA. | `contract.total_value` (`numeric(12,2)`, > 0); TL-112. | DEC-43; RN-195; RN-196 |
 | Válvula de controle | Válvula que regula a vazão do fluido que passa pela serpentina conforme a demanda. | Título de atividade (Fancoletes, VRF Evaporador). | Conhecimento técnico; análise §4.1, §4.3 |
 | Válvula de serviço | Válvula da unidade condensadora usada para ligar manômetros e carregar ou recolher refrigerante. | Título de atividade (VRF Condensador). | Conhecimento técnico; análise §4.2 |
 | Vazão de ar | Volume de ar movimentado por unidade de tempo (ex.: m³/h). | Título de atividade (Splitão, Ventilador). Natureza e unidade definidas pelo ADM. | Conhecimento técnico; análise §4.5, §4.6 |

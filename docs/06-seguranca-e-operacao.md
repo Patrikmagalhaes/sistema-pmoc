@@ -1,6 +1,6 @@
 # 06 – Segurança e operação do Sistema PMOC
 
-> **Versão:** 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5)
+> **Versão:** 1.2 – 06/12/2026 (DEC-44: IA Claude Sonnet 5.5, prompt sem dados do cliente ou do local, transferência internacional assumida pelo usuário, teto FIN-12 de US$ 20, limites SEG-65 aceitos; DEC-43: valor do contrato só para o ADM). Versão 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5)
 > **Base:** `docs/05-stack-e-arquitetura.md` (ADR-01 a ADR-08, ARQ-xx, S-xx), `docs/00-escopo-prd.md` (RNF-04, RNF-05, RNF-06, RNF-08, RNF-09, RNF-13, RNF-15, RNF-16), `docs/02-regras-de-negocio.md` (RN-120 a RN-135, RN-160 a RN-172), `docs/03-modelo-de-dados.md` (DM-07, DM-08, DM-11, DM-12, §5.3, §5.4, §6), `docs/04-fluxos-e-telas.md` (FL-01, DFT-20, DFT-21) e o pedido do usuário de 17/10/2026.
 > **Leitor principal:** IA de código. Cada regra tem ID. Use os IDs em commits, tarefas e testes.
 > **Stack e hospedagem:** exatamente as do doc 05 (Next.js 16.4 na Vercel Pro `gru1`, Supabase Pro `sa-east-1`, Better Auth, Drizzle, pg-boss, Sentry, Better Stack, backup externo em Cloudflare R2). Este documento **não troca** nenhuma escolha do doc 05; onde precisa ajustar algo, está na tabela "Mudanças propostas".
@@ -219,7 +219,7 @@ Duas camadas, sem Redis:
 | SEG-62 | Validar TOTP | 5 falhas → bloqueio de 15 min | Better Auth | 429 |
 | SEG-63 | `/api/sync/v1/push` | 60 por minuto por usuário | Aplicação | 429 com `Retry-After`; o PWA espera e reenvia (doc 05 §6.4) |
 | SEG-64 | `/api/sync/v1/photos/upload-url` | 120 por minuto por usuário | Aplicação | 429 com `Retry-After` |
-| SEG-65 | Gerar texto por IA | 3 gerações por versão de relatório e 30 por dia por usuário [A VALIDAR] | Aplicação | Mensagem "Limite de gerações atingido; escreva o texto manualmente" (RNF-10.4) |
+| SEG-65 | Gerar texto por IA | 3 gerações por versão de relatório e 30 por dia por usuário (aceitos pelo usuário em 06/12/2026, DEC-44) | Aplicação | Mensagem "Limite de gerações atingido; escreva o texto manualmente" (RNF-10.4) |
 | SEG-66 | Gerar PDF (emitir, ficha atualizada, exportação) | Uma geração por documento ao mesmo tempo (trava na aplicação; PDF é síncrono, A2 a); 20 fichas atualizadas por hora por usuário [A VALIDAR] | Aplicação | "Já existe uma geração em andamento" |
 | SEG-67 | Qualquer rota | 600 requisições por minuto por IP | WAF | 429. Começar a regra em modo **Log** por 1 semana para medir antes de bloquear. |
 
@@ -307,7 +307,7 @@ Dados sensíveis (art. 5º, II): **não** são coletados. O risco existe em clí
 | LG-02 | Fotos sem EXIF (SEG-55). | MVP |
 | LG-03 | Comprovante de visita: não coletar CPF nem localização até parecer (ARQ-13). | MVP |
 | LG-04 | O app mostra ao técnico, na primeira foto do dia: "Fotografe só o equipamento. Evite pessoas, telas e documentos." Em clientes de saúde, o aviso aparece em toda visita [A VALIDAR]. | MVP |
-| LG-05 | Para a IA vão só dados da visita e do local (RN-172); o prompt usa o nome do técnico apenas se o relatório precisar mostrá-lo [A VALIDAR]. | MVP |
+| LG-05 | Para a IA vão só os dados da visita necessários ao texto (RN-172; DEC-44, 06/12/2026): **sem** dados do cliente ou do local (nome, CNPJ, endereço, cidade, UF) e **sem** nome de pessoas, inclusive do técnico. O cabeçalho do relatório, com o local, é montado pelo sistema fora da IA. Valor e índice de reajuste do contrato também nunca vão para a IA (RN-196). | MVP |
 | LG-06 | Staging e testes usam dados fictícios; cópia de produção só anonimizada (doc 05 §7.1). | MVP |
 | LG-07 | Sentry sem dados pessoais: `sendDefaultPii: false`, usuário identificado só pelo `id` (uuid), gravação de sessão (Session Replay) **desligada**. | MVP |
 
@@ -376,7 +376,7 @@ Cada pedido gera registro (data, titular, pedido, resposta, data da resposta) nu
 |---|---|---|---|
 | Supabase | Todos (banco e arquivos) | São Paulo (`sa-east-1`) | Não para os dados; suporte e metadados da conta podem sair [A VALIDAR] |
 | Vercel | Requisições, logs (1 dia), IP | Funções em São Paulo (`gru1`); empresa e painel nos EUA | Possível (logs, metadados) [A VALIDAR] |
-| Anthropic (IA) | Dados da visita (sem e-mail, telefone, IP) | Fora do Brasil (doc 05 §3.12) | **Sim** |
+| Anthropic (IA) | Dados da visita (sem dados do cliente ou do local, sem nome de pessoas, sem e-mail, telefone, IP; RN-172) | Fora do Brasil (doc 05 §3.12) | **Sim**, assumida pelo usuário por escrito em 06/12/2026 (DEC-44; ARQ-12). LG-40 (DPA) continua a conferir. |
 | Resend | E-mail e nome do destinatário, conteúdo do e-mail de senha | EUA [A VALIDAR] | **Sim** |
 | Sentry | Erros com `userId`, rota, navegador | EUA ou UE, conforme a região escolhida ao criar a conta [A VALIDAR] | Sim |
 | Better Stack | URL monitorada, heartbeats; sem dados pessoais | [A VALIDAR] | Irrelevante se sem dados pessoais |
@@ -744,15 +744,15 @@ Fases = cenários do doc 05 §8: **MVP** = ano 1; **Crescimento** = ano 3; **Esc
 |---|---|---|---|---|
 | Vercel Pro (1 assento + uso) | 20,00 | 30,00 | 40,00 | Doc 05 §8.2 |
 | Supabase Pro + computação | 30,00 (Pro 25 + Small 5) | 30,00 (Small) | 75,00 (Medium) | Doc 05 §8.2 |
-| IA (Opus 5.5) | 16,80 | 50,40 | 75,60 | Doc 05 §3.12 |
+| IA (Sonnet 5.5, DEC-44) | 8,40 | 25,20 | 37,80 | Doc 05 §3.12 |
 | Cloudflare R2 (backup) | < 1,00 | ≈ 1,00 | ≈ 2,00 | 10 GB grátis; US$ 0,015/GB-mês depois (estimativa de volume na DSP-16) |
 | Resend, Sentry, Better Stack, Slack | 0 | 0 | 0 | Planos gratuitos |
-| **Total sem impostos** | **66,80 ≈ R$ 339** | **110,40 ≈ R$ 560** | **190,60 ≈ R$ 966** | Doc 05 §8.3 |
-| Total com IA Sonnet 5.5 | 58,40 ≈ R$ 296 | 85,20 ≈ R$ 432 | 152,80 ≈ R$ 775 | Doc 05 §3.12 (metade do custo da IA) |
-| Total com IOF de 3,5% [A VALIDAR: alíquota atual e forma de pagamento] | ≈ R$ 351 | ≈ R$ 580 | ≈ R$ 1.000 | ARQ-17 |
+| **Total sem impostos** | **58,40 ≈ R$ 296** | **85,20 ≈ R$ 432** | **152,80 ≈ R$ 775** | Doc 05 §8.3 |
+| Referência: total com IA Opus 5.5 (descartada em 06/12/2026) | 66,80 ≈ R$ 339 | 110,40 ≈ R$ 560 | 190,60 ≈ R$ 966 | Doc 05 §8.3 |
+| Total com IOF de 3,5% [A VALIDAR: alíquota atual e forma de pagamento] | ≈ R$ 306 | ≈ R$ 447 | ≈ R$ 802 | ARQ-17 |
 | Domínio | [A VALIDAR] | [A VALIDAR] | [A VALIDAR] | Não consultado |
 
-Leitura: o **MVP cabe** no orçamento de R$ 300 a R$ 500. O **crescimento** só cabe com a IA Sonnet (≈ R$ 432, ou ≈ R$ 447 com IOF). A **escala** é teto de segurança, não gasto esperado.
+Leitura: o **MVP cabe** no orçamento de R$ 300 a R$ 500. O **crescimento** cabe com a IA Sonnet escolhida (≈ R$ 432, ou ≈ R$ 447 com IOF). A **escala** é teto de segurança, não gasto esperado.
 
 ### 7.2 Itens opcionais de robustez (não incluídos acima)
 
@@ -772,7 +772,7 @@ Leitura: o **MVP cabe** no orçamento de R$ 300 a R$ 500. O **crescimento** só 
 
 | ID | Vilão | Por que pode estourar | Controle |
 |---|---|---|---|
-| FIN-01 | **IA** | É o maior custo variável (doc 05 §8.3); regeração repetida, prompt grande, modelo caro | SEG-65 (limite de gerações); enviar só dados da visita; comparar Opus e Sonnet (ARQ-11); limite de gasto na Anthropic (FIN-12) |
+| FIN-01 | **IA** | É o maior custo variável (doc 05 §8.3); regeração repetida, prompt grande, modelo caro | SEG-65 (limite de gerações); enviar só dados da visita; modelo Sonnet 5.5 (ARQ-11 fechado pela DEC-44); limite de gasto na Anthropic (FIN-12) |
 | FIN-02 | Funções longas na Vercel | PDF grande com 4 GB por até 800 s | Só 2 PDFs simultâneos (DES-37); geração em partes; S-01 mede o custo real |
 | FIN-03 | Processador da fila (J-07) | Se ficar esperando até 700 s a cada minuto, vira função ligada 24 h | FIN-08 |
 | FIN-04 | Crescimento do Storage | Fotos (≈ 1 a 3 GB/mês) e PDFs grandes com várias versões | Compressão no aparelho (doc 05 §6.7); 100 GB incluídos; alerta em 80 GB (FIN-14) |
@@ -790,7 +790,7 @@ Regras:
 |---|---|---|---|
 | FIN-10 | **Vercel** – Spend Management | Orçamento sob demanda de **US$ 20** além do crédito mensal do Pro; notificações em 50%, 75% e 100% (e-mail, e SMS em 100%). **"Pausar deploys de produção" desligado** no MVP. | Pausar tira o sistema do ar para todos (erro 503). Prefiro receber o aviso e decidir. A checagem da Vercel tem atraso de alguns minutos. |
 | FIN-11 | **Supabase** – limite de gasto (spend cap) | Manter **ligado** (padrão do Pro) no MVP. Desligar quando o uso passar de 80% de alguma cota incluída, para não bloquear o serviço [A VALIDAR: o que exatamente é bloqueado com o limite ligado e se a computação Small entra no limite]. | Evita surpresa na fatura enquanto o volume é pequeno. |
-| FIN-12 | **Anthropic** – limite mensal do espaço de trabalho | Limite de **US$ 40** no ano 1 e **US$ 80** no ano 3 [A VALIDAR: recurso no Console], com alerta em 75%. Ao estourar, a IA falha e o técnico escreve o texto à mão (RNF-10.4). | Protege contra laço de regeração ou abuso. |
+| FIN-12 | **Anthropic** – limite mensal do espaço de trabalho | Limite de **US$ 20/mês** (decidido pelo usuário em 06/12/2026, DEC-44; mais que o dobro dos US$ 8,40 previstos no ano 1; rever perto do ano 3, que prevê US$ 25,20) [A VALIDAR: recurso no Console], com alerta em 75%. Ao estourar, a IA falha e o técnico escreve o texto à mão (RNF-10.4). | Protege contra laço de regeração ou abuso. |
 | FIN-13 | Resend | Alerta ao chegar a 80 e-mails num dia (limite gratuito: 100/dia) | Evita perder e-mail de senha |
 | FIN-14 | Storage | Job diário lê o tamanho do bucket; e-mail ao passar de 80 GB | 100 GB incluídos no Pro |
 | FIN-15 | Cartão | Cartão (de preferência virtual) só para estes serviços, com limite mensal de R$ 800 [A VALIDAR] | Teto final de proteção; alerta de cobrança recusada no e-mail de dois responsáveis (SPOF-03) |
@@ -911,7 +911,7 @@ Regras:
 | TD-07 | **Assinatura do cliente eletrônica simples** | Custo zero; aceite contratual (ARQ-14) | Evidências RN-125, hash, auditoria selada | Contestação de assinatura ou exigência de cliente | Serviço de assinatura avançada por envelope [A VALIDAR] |
 | TD-08 | **Uma pessoa opera tudo** | Não há equipe | Runbooks, acesso de emergência, alertas automáticos (doc 05 §10.2) | Mais de 300 clientes ou receita que pague uma segunda pessoa | Contrato de suporte com terceiro [A VALIDAR] |
 | TD-09 | **PWA sem cofre seguro** do aparelho; iOS não envia com o app fechado | Requisito é registrar offline e enviar depois | PIN, cifra local, apagamento remoto, aviso de pendência (doc 05 §6.6) | Gatilhos do doc 05 §6.11 | Migrar para Capacitor |
-| TD-10 | **IA processa fora do Brasil** | Sem opção no Brasil; dados enviados sem identificação de pessoas | RN-172, cláusulas-padrão (LG-40) | Exigência legal de dados no Brasil (ARQ-12) | Trocar fornecedor de IA |
+| TD-10 | **IA processa fora do Brasil** | Sem opção no Brasil; dados enviados sem identificação de pessoas, do cliente ou do local; risco assumido pelo usuário por escrito em 06/12/2026 (DEC-44) | RN-172, cláusulas-padrão (LG-40) | Exigência legal de dados no Brasil (ARQ-12) | Trocar fornecedor de IA |
 | TD-11 | **Sem antivírus em upload** e **sem pentest externo** | Arquivos vêm do próprio app ou do ADM; superfície pequena | SEG-50 a SEG-56, OWASP no CI | Cliente enviar arquivo; mais de 300 clientes; exigência contratual | Pentest: [A VALIDAR]; antivírus: serviço por arquivo |
 | TD-12 | **Staging no plano gratuito** (pausa sem uso) | Uma pessoa desenvolvendo | Preview por PR + testes com Postgres em contêiner | Segunda pessoa | ≈ R$ 50 a 100/mês [A VALIDAR] |
 | TD-13 | **Sem ligação e sem alerta por e-mail/Slack** (OP-Q3 respondida em R2 2.11; sem alerta ativo, só painéis: AF-15) | Sistema não é de missão crítica fora do horário comercial | Monitores e heartbeats | Um PRI-1 que ficou mais de 4 h sem ser visto | Plano pago de alertas [A VALIDAR] |
@@ -931,16 +931,16 @@ Regras:
 | SEG-10 | Sessão web 12 h sem uso, 7 dias no máximo | Sim | Usuário (respondida, AF-08) |
 | SEG-15 | Validade dos links (72 h e 30 min) | Sim | Usuário |
 | SEG-52 | Tamanhos máximos de upload | 10 MB, 2 MB, 50 MB, 50 KB | Usuário |
-| SEG-65 | Limites de geração de IA | 3 por versão, 30 por dia | Usuário |
+| SEG-65 | Limites de geração de IA | 3 por versão, 30 por dia | Usuário (respondida em 06/12/2026, DEC-44) |
 | SEG-85 | Prazos de correção de segurança | 24 h, 7 dias, mensal | Usuário |
-| §2 inteira | Papéis, bases legais, prazos, transferência internacional, textos | Como na §2 | **Advogado** |
+| §2 inteira | Papéis, bases legais, prazos, transferência internacional, textos | Como na §2. Exceção: a transferência internacional para a Anthropic foi assumida pelo usuário por escrito em 06/12/2026 (DEC-44; ARQ-12) | **Advogado** (exceto o item assumido) |
 | DSP-01 | Disponibilidade 99,5% | Sim | Usuário |
 | DSP-05 | RTO de 24 h para perda total de conta | Sim | Usuário |
 | DSP-20 | Janela de manutenção domingo 20h–23h | Sim | Usuário |
 | DSP-31 | Idade máxima da Skew Protection | 7 dias | Implementação |
 | INT-04/05 | Perfil PAdES e validador oficial | AD-RB, verificador do ITI | Spike S-02 |
 | INT-14 | Tela pública de verificação | MVP (R2 2.8 b); só pelo código; limite de 30/h por IP adotado (AF-09) | Usuário (respondida) |
-| FIN-10 a FIN-12 | Valores dos limites de gasto | US$ 20 / spend cap ligado / US$ 40 | Usuário |
+| FIN-10 a FIN-12 | Valores dos limites de gasto | US$ 20 / spend cap ligado / US$ 20 (Anthropic, respondida em 06/12/2026) | Usuário |
 | FIN-11 | Comportamento do spend cap do Supabase | Ligado no MVP | Implementação (ler documentação) |
 | §7.1 | IOF de 3,5% | Somado à parte | Contador |
 

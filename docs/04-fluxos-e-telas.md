@@ -1,7 +1,7 @@
 # 04 – Fluxos e telas do Sistema PMOC
 
-> **Versão:** 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; telas da §4.5 detalhadas em AF-09)
-> **Base:** `docs/00-escopo-prd.md` (RF-xx, RNF-xx, DEC-33 a DEC-42, P1–P7, Q1–Q9), `docs/02-regras-de-negocio.md` (RN-xxx, D-01 a D-08 com a opção **recomendada**) e `docs/03-modelo-de-dados.md` (tabelas, enums, DM-01 a DM-23 com o **padrão adotado**).
+> **Versão:** 1.2 – 06/12/2026 (valor e reajuste do contrato na TL-112 e no FL-06, E-06.8 a E-06.10, DEC-43; prompt da IA sem dados do local, DEC-44). Versão 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; telas da §4.5 detalhadas em AF-09)
+> **Base:** `docs/00-escopo-prd.md` (RF-xx, RNF-xx, DEC-33 a DEC-44, P1–P7, Q1–Q9), `docs/02-regras-de-negocio.md` (RN-xxx, D-01 a D-08 com a opção **recomendada**) e `docs/03-modelo-de-dados.md` (tabelas, enums, DM-01 a DM-24 com o **padrão adotado**).
 > **Leitor principal:** IA de código. Cada fluxo tem ID `FL-xx`, cada tela `TL-xxx`, cada erro `E-xx.y` (erro `y` do fluxo `FL-xx`), cada decisão em aberto deste documento `DFT-xx` (§7). Use os IDs em componentes, testes e commits.
 > **Prioridade:** se este documento divergir dos docs 00, 02 ou 03, valem eles. Nada aqui altera uma `DEC`, `RN` ou `DM`.
 
@@ -281,14 +281,14 @@ Passos – reativar: ADM clica "Reativar" → `ATIVO` (RN-141, exceção inferid
 
 Passos – criar:
 1. ADM: em TL-110, aba Contratos, clica "Novo contrato" → TL-112.
-2. ADM: informa início, fim e nº da ART (obrigatório, DM-09); opcionais código TH e revisão; salva.
+2. ADM: informa início, fim, nº da ART (obrigatório, DM-09), valor total e índice de reajuste (obrigatórios, DEC-43; com "Percentual fixo", também o %); opcionais código TH e revisão; salva.
 3. Sistema: valida `end_date > start_date` e sobreposição (RN-143); calcula `month_count` (RN-022) e o estado (RN-142); mostra "{N} meses".
 4. Sistema: mostra o botão "Criar PMOC" (vai para FL-08).
 
 Passos – renovar:
 1. ADM: em TL-112 de um contrato `VIGENTE` ou `ENCERRADO`, clica "Renovar".
-2. Sistema: abre TL-112 novo com `previous_contract_id` preenchido e início sugerido = dia seguinte ao fim do anterior (UI).
-3. ADM: confirma datas e salva. Sistema: grava. Na criação do PMOC (FL-08 passo 2) oferece "Copiar plano do PMOC anterior" (RN-004).
+2. Sistema: abre TL-112 novo com `previous_contract_id` preenchido, início sugerido = dia seguinte ao fim do anterior, e valor total, índice de reajuste e % copiados do anterior (UI; RN-197).
+3. ADM: confirma datas, muda valor, índice ou % se precisar (RN-197) e salva. Sistema: grava. Na criação do PMOC (FL-08 passo 2) oferece "Copiar plano do PMOC anterior" (RN-004).
 4. Salvar o contrato novo e emitir o PMOC novo **não** confirmam a renovação. ADM: em TL-112 do contrato novo, clica "Confirmar renovação" (decisão R2 2.1 c; RN-192). Sistema: grava `renewal_confirmed_at` e `renewal_confirmed_by_user_id`; o PMOC do contrato anterior vira `HISTORICO` imediatamente (decisão C10, RN-014); as visitas restantes do contrato anterior continuam válidas e registráveis, com o cronograma existente (decisão R2 2.1 x). Se o contrato anterior já está `ENCERRADO`, o PMOC dele já é histórico e a confirmação só registra a renovação.
 
 Passos – cancelar:
@@ -305,6 +305,9 @@ Passos – cancelar:
 | E-06.5 | Cancelar com registro OK/NOK em mês posterior à data de cancelamento | Bloqueia: "Existem registros após {data}. Escolha uma data de cancelamento posterior." | RN-144 exceção |
 | E-06.6 | Cancelar com visita `EM_ANDAMENTO` após a data | Bloqueia até a visita ser finalizada ou o ADM lançar (inferido de RN-076, que só cancela `A_AGENDAR`/`AGENDADA`) [A VALIDAR] (DFT-23). | RN-076 |
 | E-06.7 | Contrato `CANCELADO` | Todos os campos e ações somente leitura (estado final). | Doc 03 §4.2 |
+| E-06.8 | Salvar sem valor total, ou com valor zero ou negativo | Erro no campo: "Informe o valor total do contrato." | RN-195, CA-07.4 |
+| E-06.9 | Salvar sem índice de reajuste | Erro no campo: "Escolha o índice de reajuste." | RN-195 |
+| E-06.10 | Índice "Percentual fixo" sem %, ou % fora do limite | Erro no campo: "Informe o percentual de reajuste (maior que 0 e até 100)." [A VALIDAR: limites] | RN-195, CA-07.5 |
 
 #### FL-07 – Equipamentos: criar, editar, inativar
 - **Perfil:** ADM · **RF:** RF-09 · **Telas:** TL-110 (aba Equipamentos), TL-111
@@ -1170,6 +1173,9 @@ Aba Contratos e PMOC: lista de contratos (início, fim, meses, ART, TH-revisão,
 | Nº da ART | texto | sim (DM-09, decisão B8) | bloqueio E-06.3 se vazio | `contract.art_number` |
 | Código TH | texto | não | até 30 caracteres | `contract.th_code` |
 | Revisão | texto | não | até 10 caracteres; nunca incrementada pelo sistema | `contract.revision` |
+| Valor total | moeda (máscara `R$ 12.000,00`; grava só o número) | sim (DEC-43) | > 0, até 2 casas (E-06.8); editável a qualquer momento, exceto `CANCELADO`; na renovação vem do anterior (RN-197) | `contract.total_value` |
+| Índice de reajuste | seleção: "IGP-M", "IPCA", "INPC", "Sem reajuste", "Percentual fixo" | sim (DEC-43) | E-06.9; editável como o valor | `contract.adjustment_index` |
+| Percentual de reajuste | número com `%` (ex.: `5,00 %`) | só com "Percentual fixo" | > 0 e ≤ 100, até 2 casas (E-06.10); some e é limpo quando o índice muda para outro | `contract.adjustment_percent` |
 | Estado | somente leitura | — | RN-142 | `contract.status` |
 | Data de cancelamento / motivo | somente leitura, quando cancelado | — | — | `contract.cancelled_on`, `cancellation_reason` |
 
@@ -1188,6 +1194,11 @@ Aba Contratos e PMOC: lista de contratos (início, fim, meses, ART, TH-revisão,
 | Vazio | Novo contrato: formulário vazio. |
 | Carregando / Erro | Padrão §1.2. |
 | `CANCELADO` | Tudo somente leitura; faixa "Contrato cancelado em {data}: {motivo}". |
+
+**Implementação (Etapa 11, valor e reajuste – DEC-43):**
+- Migração 0026: colunas `NOT NULL` e CHECKs (03 `contract`, DM-24). Não há contrato sem valor.
+- Os três campos entram no formulário, na action de salvar e na renovação (`&anterior={id}` também traz valor, índice e %). Nada muda nas listas de contratos.
+- RN-196: as consultas do portal (TL-302, TL-303) e do app do técnico continuam sem essas colunas; teste de isolamento (CA-07.7).
 
 **Implementação (Etapa 3):**
 - **Rotas:** `/adm/contratos/novo?local={id}`; renovação com `&anterior={id}`.
@@ -1686,7 +1697,7 @@ Ações: abrir relatório (TL-305) quando existir versão enviada. Nenhuma açã
 #### TL-302 – PMOCs
 | Coluna exibida | Origem |
 |---|---|
-| Local, vigência, estado (rótulos §1.5), versão atual, assinado por/em | `pmoc.*`, `contract.*`, `pmoc_version.*`, `document_signature.*` |
+| Local, vigência, estado (rótulos §1.5), versão atual, assinado por/em | `pmoc.*`, `contract.start_date`, `contract.end_date`, `pmoc_version.*`, `document_signature.*`. **Nunca** valor, índice ou % de reajuste (RN-196). |
 
 `RASCUNHO` nunca aparece, nem o `HISTORICO` que nunca foi emitido (RN-147; decisão R2 2.4). `HISTORICO` emitido aparece com etiqueta "Histórico" (CA-15.1).
 

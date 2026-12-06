@@ -1,7 +1,7 @@
 # 05 – Stack e arquitetura do Sistema PMOC
 
-> **Versão:** 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; ordem de construção em `docs/07-plano-de-implementacao.md`)
-> **Base:** `docs/00-escopo-prd.md` (RF, RNF, DEC), `docs/02-regras-de-negocio.md` (RN, D-01 a D-08), `docs/03-modelo-de-dados.md` (DM-01 a DM-23), `docs/04-fluxos-e-telas.md` (FL, TL, PW, DFT) e o pedido do usuário de 17/10/2026 (premissas de escala, operação e orçamento).
+> **Versão:** 1.3 – 06/12/2026 (IA: Anthropic com Claude Sonnet 5.5 e prompt sem dados do local, DEC-44; ARQ-11 e ARQ-12 fechados; custos da §8 com Sonnet). Versão 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; ordem de construção em `docs/07-plano-de-implementacao.md`)
+> **Base:** `docs/00-escopo-prd.md` (RF, RNF, DEC), `docs/02-regras-de-negocio.md` (RN, D-01 a D-08), `docs/03-modelo-de-dados.md` (DM-01 a DM-24), `docs/04-fluxos-e-telas.md` (FL, TL, PW, DFT) e o pedido do usuário de 17/10/2026 (premissas de escala, operação e orçamento).
 > **Leitor principal:** IA de código. Cada decisão tem ID (`ADR-xx`, `ARQ-xx`). Use os IDs em commits, tarefas e testes.
 > **Preços e versões:** consultados na web em **17/10/2026** (fontes na §11). Conversão: **US$ 1 = R$ 5,0693** (dólar comercial de 17/10/2026, 04h30). Valores **sem IOF e impostos** sobre serviço importado [A VALIDAR].
 
@@ -376,19 +376,20 @@ Meta de cobertura: 90% em `domain/` e `autorizacao`; sem meta numérica no resto
 
 | Item | Decisão |
 |---|---|
-| Fornecedor | Anthropic API [A VALIDAR] (RNF-10.1). |
-| Modelo | `claude-opus-5-5` (US$ 4 / 1M tokens de entrada; US$ 20 / 1M de saída). Alternativa mais barata: `claude-sonnet-5-5` (US$ 2 / US$ 10). Escolha final após comparar qualidade em 20 visitas reais [A VALIDAR]. |
-| Custo por relatório | ≈ 3.000 tokens de entrada + 1.500 de saída (estimativa) → **US$ 0,042** (Opus 5.5) ou **US$ 0,021** (Sonnet 5.5). |
-| Custo mensal | Ano 1 (≈ 400): US$ 16,80 ≈ **R$ 85**. Ano 3 (≈ 1.200): US$ 50,40 ≈ **R$ 256** (Opus) ou US$ 25,20 ≈ **R$ 128** (Sonnet). |
+| Fornecedor | Anthropic API (RNF-10.1; DEC-44, 06/12/2026). |
+| Modelo | **`claude-sonnet-5-5`** (US$ 2 / 1M tokens de entrada; US$ 10 / 1M de saída; tabela de modelos de 03/11/2026) (DEC-44; fecha ARQ-11). Descartados pelo usuário: `claude-opus-5-5` (US$ 4 / US$ 20, "é muita coisa") e `claude-haiku-5-5` (US$ 0,10 / US$ 0,50; trocado por um modelo melhor). Diferença para o código: o Sonnet 5.5 aceita o modelo de reserva do servidor (`fallbacks: "default"`), o Haiku 5.5 não. |
+| Custo por relatório | ≈ 3.000 tokens de entrada + 1.500 de saída (estimativa) → **US$ 0,021** (Sonnet 5.5). |
+| Custo mensal | Ano 1 (≈ 400): US$ 8,40 ≈ **R$ 43**. Ano 3 (≈ 1.200): US$ 25,20 ≈ **R$ 128**. Teto de gasto na Anthropic: US$ 20/mês (06 FIN-12). |
 | Onde roda | Na requisição do técnico/ADM, com `maxDuration` 300 s e resposta em streaming; exige conexão (E-12.4). |
 | Saída | Estruturada (JSON validado por Zod) → texto do relatório; guarda modelo, versão do prompt, texto da IA e texto final (RN-128). |
-| Dados enviados | Só os dados da visita e do local; sem e-mail, telefone ou IP (RN-172). |
-| Localização dos dados | A API permite escolher a geografia de processamento (`inference_geo`), mas **não há opção Brasil** conhecida; o processamento ocorre fora do país. Transferência internacional sob a LGPD [A VALIDAR – advogado] (ARQ-12). |
+| Dados enviados | Só os dados da visita necessários ao texto; sem dados do cliente ou do local, sem nome de pessoas, sem e-mail, telefone ou IP (RN-172; DEC-44). |
+| Localização dos dados | A API permite escolher a geografia de processamento (`inference_geo`), mas **não há opção Brasil** conhecida; o processamento ocorre fora do país. Transferência internacional **assumida pelo usuário por escrito em 06/12/2026** (DEC-44; fecha ARQ-12), com a condição de que dados do cliente não vão no prompt. Conferir o DPA da Anthropic continua na 06 LG-40. |
 | Falha | Texto manual permitido (RNF-10.4). |
 
 **Implementação (Etapa 8, 01/12/2026):**
 - Configuração `[A VALIDAR]` num lugar só, `src/modules/relatorios/domain/ia.ts`: modelo, esforço (`low`), `max_tokens`, tempo máximo (90 s, RNF-10.5), limites da SEG-65, versão do prompt (`relatorio-v1`) e o prompt (P6). Cliente em `src/server/ai/relatorio.ts`: uma chamada `beta.messages.parse` com saída estruturada (Zod), sem streaming (o texto é curto), uma nova tentativa do SDK e `fallbacks: "default"` (recusa por política tenta o modelo de reserva do servidor). Sem `ANTHROPIC_API_KEY`, a geração falha com a E-12.1. O fornecedor é escolhido por `IA_RELATORIO` (`src/server/relatorio.ts`): `anthropic` (padrão) ou `demonstracao`, que monta o texto dos registros sem API e sem custo (`ai_model = demonstracao-local`), usado pela demonstração local enquanto o fornecedor não é decidido; em produção, `demonstracao` cai na E-12.1.
-- Entrada: os dados da visita (`DadosDoRelatorioV1`) reduzidos ao que o texto usa — local (nome, cidade, UF), mês e data, equipamentos, atividades com OK/NOK, valor e unidade, "requer corretiva", observações e legendas. Sem nome de pessoas (LG-05), CNPJ ou endereço; e-mail e telefone digitados em texto livre viram `[contato removido]` (RN-172). Cada equipamento e atividade leva uma referência curta (`E1`, `A1`) que a saída aponta.
+- **Mudança da Etapa 11 (DEC-44, 06/12/2026):** `MODELO = "claude-sonnet-5-5"`; a entrada perde o bloco `local` (nome, cidade e UF) e a versão do prompt passa para `relatorio-v2`; `fallbacks: "default"` continua. O cabeçalho do relatório, montado pelo sistema, continua mostrando o local. Os relatórios já gerados mantêm `ai_model` e `ai_prompt_version` antigos (RN-128).
+- Entrada (até a Etapa 11; ver o item acima): os dados da visita (`DadosDoRelatorioV1`) reduzidos ao que o texto usa — local (nome, cidade, UF), mês e data, equipamentos, atividades com OK/NOK, valor e unidade, "requer corretiva", observações e legendas. Sem nome de pessoas (LG-05), CNPJ ou endereço; e-mail e telefone digitados em texto livre viram `[contato removido]` (RN-172). Cada equipamento e atividade leva uma referência curta (`E1`, `A1`) que a saída aponta.
 - Saída: `resumo`, `equipamentos[{ref, situacao}]` e `necessidadesDeCorretiva[{ref, descricao}]`. O sistema monta o texto nas três seções do RF-24.2 seguindo o registro: referência que não existe é descartada (RNF-10.2) e toda atividade `NOK` ou "requer corretiva" entra nas necessidades, com texto padrão se a IA não a citou (CA-24.1). `ai_generated_text` guarda o texto montado, o mesmo que vai para o editor.
 - A IA roda fora da transação: a primeira confere permissão, estado, versão lida e os limites e conta a geração (a tentativa conta mesmo se a IA falhar); a segunda grava o resultado se a versão não mudou (E-12.7). O erro gravado em `ai_error_message` é um motivo curto, sem prompt nem resposta (LG-33).
 
@@ -849,7 +850,7 @@ Sentry Team (US$ 29/mês) só se o limite gratuito estourar.
 ### 8.1 Premissas do cálculo
 
 - Cotação: US$ 1 = R$ 5,0693 (17/10/2026). Sem IOF e impostos [A VALIDAR].
-- IA incluída em todas as opções (Opus 5.5, §3.12): ano 1 US$ 16,80; ano 3 US$ 50,40; pico US$ 75,60 (1,5 × ano 3).
+- IA incluída em todas as opções (Opus 5.5, §3.12): ano 1 US$ 16,80; ano 3 US$ 50,40; pico US$ 75,60 (1,5 × ano 3). **Atualização de 06/12/2026 (DEC-44):** o modelo escolhido é o Sonnet 5.5 (ano 1 US$ 8,40; ano 3 US$ 25,20; pico US$ 37,80). As tabelas da §8.2 ficaram com os valores do Opus, usados na comparação de 17/10/2026; com o Sonnet, cada opção fica US$ 8,40 menor no ano 1, US$ 25,20 no ano 3 e US$ 37,80 no pico. A §8.3 já usa o Sonnet.
 - E-mail (Resend grátis), Sentry grátis, Better Stack grátis e backup externo em R2 (< US$ 1) em todas.
 - Domínio não incluído [A VALIDAR].
 - "Pico" = mês com 1,5 × a carga do ano 3, com 200 simultâneos.
@@ -881,15 +882,15 @@ Opções não detalhadas: AWS com ECS/RDS, Azure e GCP. Preços não consultados
 
 | Cenário | Opção A | Cabe? |
 |---|---|---|
-| Ano 1 | ≈ R$ 339 | **Cabe**, com folga de ≈ R$ 160 |
-| Ano 3 com Opus 5.5 | ≈ R$ 560 | **Não cabe** (passa ≈ R$ 60) |
-| Ano 3 trocando a IA para Sonnet 5.5 | ≈ R$ 432 (US$ 85,20) | **Cabe** |
-| Pico | ≈ R$ 966 | **Não cabe**; é um teto de segurança, não o gasto esperado |
+| Ano 1 (IA Sonnet 5.5, DEC-44) | ≈ R$ 296 (US$ 58,40) | **Cabe**, com folga de ≈ R$ 200 |
+| Ano 3 (IA Sonnet 5.5) | ≈ R$ 432 (US$ 85,20) | **Cabe** |
+| Pico (IA Sonnet 5.5) | ≈ R$ 775 (US$ 152,80) | **Não cabe**; é um teto de segurança, não o gasto esperado |
+| Referência: com Opus 5.5 (descartado em 06/12/2026) | Ano 1 ≈ R$ 339; ano 3 ≈ R$ 560; pico ≈ R$ 966 | Ano 3 não caberia |
 | PITR (+ R$ 507) | — | **Não cabe** em nenhum cenário; substituído pelo backup externo diário |
 | Sentry Team (+ R$ 147) | — | Só se o gratuito estourar |
 | Staging pago no Supabase (+ ≈ R$ 50 a 100 [A VALIDAR]) | — | Evitar; usar projeto Free |
 
-A maior variável do custo é a **IA**, não a infraestrutura. Definir o modelo (ARQ-11) define se o ano 3 cabe no orçamento.
+A maior variável do custo é a **IA**, não a infraestrutura. Com o Sonnet 5.5 (ARQ-11 fechado pela DEC-44), o ano 3 cabe no orçamento.
 
 ### 8.4 Recomendação
 
@@ -917,6 +918,7 @@ Para não ficar preso: **não usar** Supabase Auth, Realtime, Edge Functions nem
 - **Consequências:** um deploy e um pipeline; transações simples. Disciplina de módulos depende de regra de lint e revisão. Escalar partes separadamente exigiria extrair o módulo (não previsto).
 
 ### ADR-02 – Vercel Pro (gru1) + Supabase Pro (sa-east-1)
+- **Situação em 06/12/2026: suspenso.** O usuário disse que **não vai usar a Vercel** e ainda vai decidir o provedor; o deploy fica para depois da Etapa 11 (doc 07). Até a nova decisão, este ADR, a §8 e o que cita Vercel nos docs 05 e 06 (Vercel Cron, `maxDuration`, WAF, Skew Protection, custos) são o desenho antigo, não ordem de implementação. Supabase não foi descartado. Novo ADR quando o provedor for escolhido.
 - **Contexto:** operação por uma pessoa, orçamento de R$ 300 a 500/mês, preferência por dados no Brasil (ARQ-Q4).
 - **Decisão:** funções na Vercel em São Paulo; Postgres e Storage no Supabase em São Paulo; backup externo em Cloudflare R2.
 - **Consequências:** ≈ R$ 339/mês no ano 1. Funções com limite de 800 s e corpo de 4,5 MB (PDF síncrono dentro desse limite, conferido no S-01, AF-11; upload direto ao Storage). Backup do Supabase não cobre arquivos (exige J-08). Sem PITR. Hobby da Vercel não pode ser usado (proíbe uso comercial).
@@ -974,7 +976,7 @@ Observação: a Lei 14.063/2020 define assinatura simples, avançada e qualifica
 | RSK-04 | Vazamento entre clientes por filtro esquecido | Baixa | **Crítico** | ADR-05 (RLS) + testes de isolamento automáticos |
 | RSK-05 | Mudança incompatível na API quebra PWAs offline com versão antiga | Média | Alto | `/sync/v1` versionado; MG-02; versão mínima suportada |
 | RSK-06 | Assinatura PAdES não validada no validador ICP-Brasil | Média | Alto | S-02; fluxo A3/manual de RN-120 como contingência |
-| RSK-07 | Custo variável (Vercel, IA) sobe sem aviso | Média | Médio | Alertas de gasto; IA mais barata (Sonnet 5.5); gatilhos da §8.4 |
+| RSK-07 | Custo variável (Vercel, IA) sobe sem aviso | Média | Médio | Alertas de gasto; IA Sonnet 5.5 (DEC-44) com teto de US$ 20/mês (06 FIN-12); gatilhos da §8.4 |
 | RSK-08 | Bibliotecas em evolução rápida (Next 16.x, Drizzle 1.0, TS 7) | Alta | Baixo-médio | Versões fixas; atualização mensal em lote com CI completo |
 | RSK-09 | pg-boss sem worker permanente atrasa jobs | Baixa | Baixo | Cron a cada minuto; S-03 |
 | RSK-10 | IA inventa dado no relatório | Média | Alto | Saída estruturada, validação contra os dados da visita, revisão obrigatória do técnico (DEC-38), testes CA-24.x |
@@ -1006,8 +1008,8 @@ Observação: a Lei 14.063/2020 define assinatura simples, avançada e qualifica
 | ARQ-08 | RPO 24 h / RTO 4 h | Sim |
 | ARQ-09 | Retenção do backup externo | 30 diários + 12 mensais |
 | ARQ-10 | Conflitos CF-01 a CF-07 | Como na §6.5 |
-| ARQ-11 | Modelo da IA | Opus 5.5 no início; comparar com Sonnet 5.5 em 20 visitas |
-| ARQ-12 | Transferência internacional na IA (LGPD) | Aceitar com base legal e contrato do fornecedor [A VALIDAR – advogado] |
+| ARQ-11 | Modelo da IA | **Decidida (DEC-44, 06/12/2026):** Claude Sonnet 5.5 (`claude-sonnet-5-5`). Proposta original: Opus 5.5 no início, comparar com Sonnet 5.5 em 20 visitas |
+| ARQ-12 | Transferência internacional na IA (LGPD) | **Assumida pelo usuário por escrito (DEC-44, 06/12/2026)**, com a condição de não enviar dados do cliente nem do local no prompt (RN-172). Conferir o DPA da Anthropic: 06 LG-40 |
 | ARQ-13 | Coleta de CPF e geolocalização no comprovante de visita | Não coletar até parecer [A VALIDAR – advogado] |
 | ARQ-14 | Cláusula de aceite de assinatura eletrônica no contrato de serviço | Incluir [A VALIDAR – advogado] |
 | ARQ-15 | E-mail ao operador para alertas técnicos (certificado, falhas) | **Não usado no MVP (AF-15)**: sem alerta ativo; o operador consulta os painéis (§7.6) |

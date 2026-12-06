@@ -1,6 +1,6 @@
 # 07 – Plano de implementação do MVP (Etapas)
 
-> **Versão:** 1.0 – 27/10/2026 (decisão AF-07 da auditoria final, `docs/auditoria-final.md` §5)
+> **Versão:** 1.1 – 06/12/2026 (Etapa 11, ajustes antes do deploy: DEC-43 e DEC-44). Versão 1.0 – 27/10/2026 (decisão AF-07 da auditoria final, `docs/auditoria-final.md` §5)
 > **Base:** docs 00 a 06, glossário e CLAUDE.md. Este documento **não** cria regra nem requisito: só define a ordem de construção, o que cada etapa entrega e quando ela está pronta.
 > **Leitor principal:** IA de código. Cite a etapa em tarefas e commits (ex.: `feat(acesso): Etapa 2 – RF-01 login`).
 
@@ -8,7 +8,7 @@
 
 | Item | Regra |
 |---|---|
-| Etapa | Parte da construção do MVP, numerada de 1 a 10. "Etapa 1" é o que o usuário chama de "Fase 1 (fundação)"; "Etapa 2" é "Fase 2 (autenticação e permissões)". |
+| Etapa | Parte da construção do MVP, numerada de 1 a 11 (a Etapa 11 foi pedida pelo usuário em 06/12/2026, antes do deploy). "Etapa 1" é o que o usuário chama de "Fase 1 (fundação)"; "Etapa 2" é "Fase 2 (autenticação e permissões)". |
 | "Fase 2" nos docs 00–06 | Quer dizer **depois do MVP** (ex.: offline nível 2). Nada marcado "Fase 2", "Depois" ou "Futuro" entra em nenhuma etapa. |
 | Ordem | Uma etapa só começa quando a anterior cumpre o critério de pronto, exceto onde a coluna "Pode correr junto" diz o contrário. |
 | Spike | Teste técnico curto do doc 05 §10.4. O spike indicado roda **antes** da etapa; se reprovar, pare e pergunte. |
@@ -28,6 +28,7 @@
 | 8 | Relatório da visita com IA | — | Etapa 7 |
 | 9 | Portal do cliente e assinaturas | — | — |
 | 10 | Operação, LGPD e go-live | — | — |
+| 11 | Ajustes antes do deploy: valor e reajuste do contrato; IA com Claude Sonnet 5.5 | — | 11.2 e 11.3 correm juntas, depois de 11.1 |
 
 ## Etapa 1 – Fundação
 
@@ -168,3 +169,42 @@
 | Páginas públicas de política de privacidade e termo de uso, com rascunho [A VALIDAR – advogado] (decisão do usuário em 02/12/2026) | 06 LG-50; GL-30 |
 
 **Pronto quando:** todos os itens **B** do checklist GL estão cumpridos.
+
+## Etapa 11 – Ajustes antes do deploy (06/12/2026)
+
+Pedida pelo usuário em 06/12/2026, depois da Etapa 10 e **antes do deploy de produção**: o deploy só acontece depois desta etapa. **Hospedagem reaberta:** em 06/12/2026 o usuário disse que **não vai usar a Vercel** e ainda vai decidir o provedor (05 ADR-02 suspenso). Nada nesta etapa depende do provedor; não criar código novo que dependa só da Vercel. Três partes, nesta ordem: 11.1 só documentação; 11.2 e 11.3 podem correr juntas, cada uma na sua branch curta (`etapa-11-contrato-valor` e `etapa-11-ia-sonnet`).
+
+### 11.1 Documentação (feita em 06/12/2026)
+
+| Entrega | Fonte |
+|---|---|
+| DEC-43 (valor e reajuste do contrato) e DEC-44 (IA: Anthropic com Claude Sonnet 5.5, prompt sem dados do cliente nem do local, transferência internacional assumida) | 00 §1.4 |
+| RF-07.2, RF-07.6, RF-07.7, RF-15.3, CA-07.4 a CA-07.7, CA-15.2; RF-24.1; RNF-05.3; RNF-10.1; §9 | 00 |
+| RN-195 a RN-197; RN-128 e RN-172 ajustadas | 02 §11.4, §8, §9 |
+| `contract.total_value`, `adjustment_index`, `adjustment_percent`; enum `contract_adjustment_index`; DM-24 | 03 |
+| TL-112, FL-06, E-06.8 a E-06.10, TL-302 | 04 |
+| ARQ-11 e ARQ-12 fechados; custos com Sonnet | 05 §3.12, §8 |
+| LG-05, §2.8, FIN-12 (US$ 20), SEG-65 aceitos, custos | 06 |
+
+### 11.2 Valor e reajuste do contrato
+
+| Entrega | Fonte |
+|---|---|
+| Migração 0026: colunas `NOT NULL` e CHECKs, sem valor padrão; seed e fixtures de teste passam a criar contratos com valor e índice; a base da demonstração local (`tmp/demo-pg`) é recriada | 03 `contract`, DM-24 |
+| Schema Drizzle, Zod, service, action e formulário da TL-112 com máscara de R$ e de %; o campo % aparece só com "Percentual fixo" | RF-07; RN-195; TL-112; E-06.8 a E-06.10 |
+| Renovação: valor, índice e % copiados do contrato anterior, editáveis antes de salvar | RF-15.3; RN-197; FL-06 |
+| Testes: unitário da validação (RN-195), integração da migração e dos CHECKs (MG-04), auditoria da alteração (CA-07.6) e isolamento: portal e app do técnico sem valor, índice e % (RN-196, CA-07.7) | 06 SEG-25 |
+
+**Pronto quando:** CA-07.4 a CA-07.7 e CA-15.2 passam; a migração 0026 roda numa base nova e a demonstração local sobe recriada, com contratos de exemplo que têm valor e índice.
+
+### 11.3 IA do relatório com Claude Sonnet 5.5
+
+| Entrega | Fonte |
+|---|---|
+| `MODELO = "claude-sonnet-5-5"` em `src/modules/relatorios/domain/ia.ts`; mantém esforço `low`, `fallbacks: "default"` e os limites da SEG-65 | 05 §3.12; DEC-44 |
+| Entrada da IA sem o bloco `local` (nome, cidade, UF); versão do prompt `relatorio-v2`; testes de que nada do cliente ou do local vai no prompt | RN-172; RF-24.1; 06 LG-05 |
+| Política de privacidade (TL-008): Anthropic como operadora e transferência internacional dos dados da visita | 06 §2.8, LG-42, LG-50 |
+| Teste real com a API: 2 ou 3 gerações, **só com autorização do usuário** (custo < US$ 0,10) | Preferência do usuário (sem gasto com IA sem pedir) |
+| Do lado do usuário: conta e MFA na Anthropic (SEG-73), teto de US$ 20/mês com alerta em 75% (FIN-12), chave só em `.env.local` e nas variáveis de ambiente do provedor de hospedagem, ainda a decidir (05 §3.13); conferir o DPA (LG-40) | 06 FIN-12, SEG-73, LG-40 |
+
+**Pronto quando:** CA-24.1 e CA-24.2 passam com a IA simulada; o teste real autorizado gera texto com `ai_model = claude-sonnet-5-5` e `ai_prompt_version = relatorio-v2`; com a chave ausente, o texto manual continua funcionando (RNF-10.4).

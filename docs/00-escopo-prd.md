@@ -1,7 +1,7 @@
 # 00 – Escopo e PRD do Sistema PMOC
 
-> **Versão:** 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; ordem de construção em `docs/07-plano-de-implementacao.md`). Neste documento, "Fase 2" quer dizer **depois do MVP**; as etapas de construção do MVP se chamam "Etapa" (doc 07).
-> **Base:** `pmoc/01-analise-pmocs-existentes.md` (decisões `DEC-01` a `DEC-32` e regras da §9) + respostas do usuário em 17/10/2026 (`DEC-33` a `DEC-42`, §1.3 deste documento).
+> **Versão:** 1.3 – 06/12/2026 (DEC-43 e DEC-44, §1.4: valor e reajuste do contrato; fornecedor e modelo da IA). Versão 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; ordem de construção em `docs/07-plano-de-implementacao.md`). Neste documento, "Fase 2" quer dizer **depois do MVP**; as etapas de construção do MVP se chamam "Etapa" (doc 07).
+> **Base:** `pmoc/01-analise-pmocs-existentes.md` (decisões `DEC-01` a `DEC-32` e regras da §9) + respostas do usuário em 17/10/2026 (`DEC-33` a `DEC-42`, §1.3 deste documento) + respostas do usuário em 06/12/2026 (`DEC-43` e `DEC-44`, §1.4).
 > **Leitor principal:** IA de código. Cada requisito tem ID único; use os IDs em commits, testes e tarefas.
 
 ## Convenções
@@ -61,6 +61,13 @@ Construir um sistema próprio, de empresa única, que permita **completar o cicl
 | DEC-41 | MVP | O MVP deve permitir no mínimo o **ciclo completo do PMOC**. Aceita a sugestão de MVP: cadastros, contratos, agendamento flexível, app do técnico, relatório com IA, painel de correção manual, PMOC e assinaturas. |
 | DEC-42 | Painel manual | Quando o técnico não lança a manutenção, o ADM insere as informações manualmente no painel para gerar o relatório e enviá-lo para o cliente assinar. |
 
+### 1.4 Decisões de 06/12/2026 (ajustes antes do deploy, Etapa 11)
+
+| ID | Tema | Decisão |
+|---|---|---|
+| DEC-43 | Valor e reajuste do contrato | O contrato passa a ter **valor total** (obrigatório) e **índice de reajuste**: `IGP-M`, `IPCA`, `INPC`, `Sem reajuste` ou `Percentual fixo`; com percentual fixo, informa-se o %. São **só dados cadastrais**: o sistema guarda, não calcula reajuste nem cobra. Podem ser alterados a qualquer momento, exceto em contrato `CANCELADO`. Na renovação, o contrato novo vem com valor, índice e % do anterior, e o ADM pode mudar antes de salvar. **Só o ADM vê**; não aparecem no portal do cliente, no app do técnico nem no PDF do PMOC. Sem data-base de reajuste: o índice só é usado no cadastro e na renovação. Emenda o item "Financeiro" da §9. |
+| DEC-44 | IA do relatório | Fornecedor **Anthropic**, modelo **Claude Sonnet 5.5** (`claude-sonnet-5-5`): melhor que o Haiku, mais barato que o Opus. Limites da 06 SEG-65 mantidos (3 por versão, 30 por dia). Teto de gasto na Anthropic: **US$ 20/mês**, alerta em 75% (06 FIN-12). No prompt vai **só o necessário** para o texto: equipamentos, atividades, resultados, medições, "requer corretiva", observações e legendas; **sem** nome do cliente, nome, endereço, cidade ou UF do local, nem nome de pessoas. O usuário **assume por escrito** a transferência internacional dos dados da visita para a Anthropic (fecha 05 ARQ-12), nessa condição. |
+
 ---
 
 ## 2. Público-alvo
@@ -101,6 +108,7 @@ Legenda: ✅ permitido · 👁 só leitura · ❌ proibido · "próprias" = visi
 | Gerenciar usuários (criar, editar, inativar) | ✅ | ❌ | ❌ |
 | Cadastrar empresa executora, RT e certificado e-CPF | ✅ | ❌ | ❌ |
 | Cadastrar clientes, locais, contratos | ✅ | ❌ | 👁 seus |
+| Ver valor e índice de reajuste do contrato (DEC-43) | ✅ | ❌ | ❌ |
 | Cadastrar tipos de equipamento e atividades | ✅ | ❌ | ❌ |
 | Cadastrar equipamentos | ✅ | 👁 das próprias visitas | 👁 seus |
 | Alterar periodicidade no PMOC (DEC-07) | ✅ | ❌ | ❌ |
@@ -292,17 +300,23 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   - CA-06.2 Dado um local com equipamentos, quando o ADM tenta mudar o código, então o sistema não permite.
 
 #### RF-07 – Contratos
-- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-02, DEC-03, DEC-06, DEC-15, DEC-21, DEC-28
+- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-02, DEC-03, DEC-06, DEC-15, DEC-21, DEC-28, DEC-43
 - Regras:
   1. Um contrato pertence a um local. Um local tem **no máximo um contrato vigente** (períodos não podem se sobrepor).
-  2. Obrigatórios ao salvar: data de início, data de fim (fim > início), nº de ART (decisão B8).
+  2. Obrigatórios ao salvar: data de início, data de fim (fim > início), nº de ART (decisão B8), **valor total** (maior que zero) e **índice de reajuste** (DEC-43).
   3. Opcionais: código TH (ex.: `TH12326`) e revisão (ex.: `R1`), digitados manualmente.
   4. Duração livre por contrato (DEC-06).
   5. Estados: `A_INICIAR` (início futuro), `VIGENTE`, `ENCERRADO` (data de fim passou) e `CANCELADO` (decisão A6; D-08). Só contrato `A_INICIAR` ou `VIGENTE` pode ser cancelado; `ENCERRADO` e `CANCELADO` não (decisão R2 2.6).
+  6. Índice de reajuste: `IGP-M`, `IPCA`, `INPC`, `Sem reajuste` ou `Percentual fixo`. Com `Percentual fixo`, o % é obrigatório; com os demais, não há %. O sistema só guarda o índice: não calcula nem aplica reajuste (DEC-43; RN-195).
+  7. Valor, índice e % podem ser alterados a qualquer momento, inclusive com PMOC emitido, exceto em contrato `CANCELADO`; cada alteração fica na trilha de auditoria (RF-31). Só o ADM vê esses campos (RN-196).
 - Critérios de aceite:
   - CA-07.1 Dado um local com contrato vigente até 30/07/2027, quando o ADM cria outro contrato começando em 01/06/2027, então o sistema rejeita por sobreposição.
   - CA-07.2 Dado um contrato sem ART, quando o ADM tenta salvá-lo, então o sistema bloqueia e informa o campo faltante (decisão B8). A checagem na emissão (RF-12, CA-12.1) permanece como garantia redundante.
   - CA-07.3 Dado um contrato sem código TH, então o PMOC é emitido normalmente e nada é impresso no lugar do código.
+  - CA-07.4 Dado um contrato sem valor total, ou com valor zero, quando o ADM tenta salvá-lo, então o sistema bloqueia e informa o campo (DEC-43).
+  - CA-07.5 Dado o índice `Percentual fixo` sem %, quando o ADM salva, então o sistema bloqueia; dado o índice `IPCA`, então o campo % não aparece e nada é gravado nele.
+  - CA-07.6 Dado um contrato com PMOC emitido, quando o ADM muda o % fixo de 5,00 para 6,50, então o sistema grava e a trilha de auditoria mostra o valor antigo e o novo.
+  - CA-07.7 Dado um usuário `CLIENTE` ou `TECNICO`, então nenhuma tela, PDF ou resposta da API mostra valor, índice ou % do contrato (RN-196).
 
 #### RF-08 – Tipos de equipamento e atividades (biblioteca)
 - **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-04, DEC-08, DEC-10, DEC-27, DEC-30
@@ -403,8 +417,10 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   1. Novo contrato do mesmo local → novo PMOC. O PMOC anterior vira `HISTORICO` (somente leitura, continua disponível para download) **imediatamente após o ADM acionar "Confirmar renovação"** (decisões C10 e R2 2.1 c; RN-192). As visitas restantes do contrato anterior continuam válidas, com o cronograma existente (R2 2.1 x). Salvar o contrato novo ou emitir o PMOC novo não confirma a renovação.
   1a. PMOC em `RASCUNHO` de contrato cancelado ou encerrado também vira `HISTORICO` (decisão A5); esse histórico nunca foi emitido e **não** aparece para cliente nem técnico (R2 2.4; RN-147).
   2. O novo PMOC pode copiar plano e periodicidades do anterior como ponto de partida (RN-004; confirmado pelo usuário em 26/11/2026: a opção precisa existir para a renovação não exigir refazer o plano). Os equipamentos não são copiados porque pertencem ao local (RF-09) e continuam nele; o cronograma do PMOC novo é gerado na emissão a partir do plano copiado.
+  3. O contrato novo da renovação abre com valor total, índice de reajuste e % do contrato anterior já preenchidos; o ADM pode mudar qualquer um deles antes de salvar (DEC-43; RN-197).
 - Critérios de aceite:
   - CA-15.1 Dado um local com 2 contratos sucessivos, então o cliente vê os 2 PMOCs, o mais antigo marcado como histórico.
+  - CA-15.2 Dado um contrato de R$ 12.000,00 com `Percentual fixo` de 5,00%, quando o ADM clica "Renovar", então o formulário do contrato novo abre com R$ 12.000,00, `Percentual fixo` e 5,00%; se o ADM muda para R$ 12.600,00 e `IPCA` e salva, então o contrato novo grava esses valores e o anterior não muda.
 
 #### RF-16 – Ficha histórico atualizada
 - **Perfil:** ADM, CLIENTE · **Fase:** MVP · **Origem:** DEC-12, DEC-20, §9.7
@@ -512,7 +528,7 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
 #### RF-24 – Geração do relatório por IA
 - **Perfil:** TECNICO (ou ADM no painel) · **Fase:** MVP · **Origem:** DEC-09, DEC-11, DEC-31, DEC-38
 - Regras:
-  1. Entrada da IA: **somente** dados registrados na visita (equipamentos, atividades, OK/NOK, medições, observações, legendas/descrição das fotos se houver) e dados cadastrais do local. Sem dados pessoais desnecessários (RNF-05).
+  1. Entrada da IA: **somente** dados registrados na visita (equipamentos, atividades, OK/NOK, medições, "requer corretiva", observações, legendas/descrição das fotos se houver) e o mês e a data da visita. **Sem** dados do cliente nem do local (nome, endereço, cidade, UF, CNPJ) e sem nome de pessoas (DEC-44; RNF-05). O cabeçalho do relatório, montado pelo sistema, continua mostrando o local.
   2. Saída: texto do relatório com, no mínimo, resumo da visita, situação por equipamento e **necessidades de manutenção corretiva** apontadas a partir das ocorrências com a marca "requer corretiva", dos NOK (não efetuados) e das observações (DEC-11 emendada em 27/10/2026, AF-13: OK = preventiva executada; o relatório aponta a necessidade de corretiva e o cliente decide se faz).
   3. A IA **não pode** inventar medições, atividades ou equipamentos que não estão no registro (RNF-10).
   4. Estrutura detalhada e prompt: §10 P6 [A VALIDAR].
@@ -619,12 +635,12 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
 | RNF-02 | Escala e tenancy | Dimensionar para ~223 usuários (3 ADM, ~20 técnicos, ~200 de cliente), ~200 clientes e ~2.000 equipamentos (DEC-34 emendada, AF-12). Os testes de desempenho (spikes S-01 e S-05) usam esses números. **Instância de empresa única**: não criar modelo multi-tenant (sem `tenant_id`). | DEC-34 |
 | RNF-03 | Offline | (Decisão A1: nível 2 é Fase 2.) **Nível 1 (MVP):** o PWA salva o registro localmente a cada alteração e reenvia automaticamente quando a conexão volta; nenhum dado digitado ou foto se perde por queda de conexão; o técnico pode acionar "Sincronizar agora" e baixar a agenda dos próximos dias **só para leitura** (decisão R2 1.1 b). **Nível 2 (Fase 2):** técnico baixa a visita **para executá-la** com antecedência, executa tudo sem internet e sincroniza depois; o app mostra claramente o que está pendente de envio. Conflito (ADM alterou a visita enquanto o técnico estava offline): o registro do técnico prevalece para ocorrências, e a alteração de agenda do ADM prevalece para data/técnico; regras completas CF-01 a CF-07 em `02`, §11.2 [A VALIDAR]. A arquitetura do MVP deve permitir o nível 2 sem reescrita. | DEC-37 |
 | RNF-04 | Segurança | HTTPS obrigatório. Senhas com hash scrypt, mínimo de 8 caracteres (decisão B6). Sessão com expiração [A VALIDAR: tempo]. Autorização por perfil no servidor (RF-03). Segundo fator TOTP para o ADM (decisão R2 1.2 b; RN-194). Arquivos (PDFs, fotos) acessados só por URL autenticada ou assinada com expiração. | Boa prática (inferido) |
-| RNF-05 | LGPD | 1. Dados pessoais tratados: nome, e-mail e telefone de usuários; IP e data/hora das assinaturas; dados do RT; fotos (podem captar pessoas). 2. Coletar só o necessário para o PMOC e os relatórios. 3. Na IA, enviar só os dados da visita; não enviar e-mail, telefone ou IP de usuários. 4. Política de privacidade e termo de uso acessíveis no app [A VALIDAR: texto]. 5. Retenção (decisão A8): registro oficial de PMOC emitido não é apagado automaticamente; correção de documento emitido gera nova versão e preserva o histórico; dados temporários e logs têm política própria; dados pessoais são apagados ou anonimizados quando permitido e cabível, respeitada a retenção legal; nenhum expurgo automático antes de categorias e prazos aprovados (RN-191). Prazos [A VALIDAR – advogado] (`docs/auditoria-final.md` §6). 6. Atendimento a pedidos do titular (acesso, correção) feito pelo ADM, registrado em `data_subject_request` (06 §2.5; AF-16). 7. Fornecedor de IA e de hospedagem com tratamento de dados compatível com a LGPD. Localização (AF-14): dados no Brasil são **preferíveis**, não obrigatórios: banco, arquivos e funções em São Paulo; a IA processa fora do Brasil. | Pedido do usuário; detalhes [A VALIDAR] |
+| RNF-05 | LGPD | 1. Dados pessoais tratados: nome, e-mail e telefone de usuários; IP e data/hora das assinaturas; dados do RT; fotos (podem captar pessoas). 2. Coletar só o necessário para o PMOC e os relatórios. 3. Na IA, enviar só os dados da visita; não enviar e-mail, telefone ou IP de usuários, nome de pessoas, nem dados do cliente ou do local (DEC-44). 4. Política de privacidade e termo de uso acessíveis no app [A VALIDAR: texto]. 5. Retenção (decisão A8): registro oficial de PMOC emitido não é apagado automaticamente; correção de documento emitido gera nova versão e preserva o histórico; dados temporários e logs têm política própria; dados pessoais são apagados ou anonimizados quando permitido e cabível, respeitada a retenção legal; nenhum expurgo automático antes de categorias e prazos aprovados (RN-191). Prazos [A VALIDAR – advogado] (`docs/auditoria-final.md` §6). 6. Atendimento a pedidos do titular (acesso, correção) feito pelo ADM, registrado em `data_subject_request` (06 §2.5; AF-16). 7. Fornecedor de IA e de hospedagem com tratamento de dados compatível com a LGPD. Localização (AF-14): dados no Brasil são **preferíveis**, não obrigatórios: banco, arquivos e funções em São Paulo; a IA processa fora do Brasil. | Pedido do usuário; detalhes [A VALIDAR] |
 | RNF-06 | Auditoria | Registros de auditoria (RF-31) são somente de inclusão; não podem ser alterados pela aplicação. | §9.4 (inferido) |
 | RNF-07 | PDF | A4 retrato. PMOC e relatório da visita imprimem versão e código de verificação (decisão D6, RN-187). Gerado no servidor. Mesmo dado → mesmo conteúdo. Datas `dd/mm/aaaa`. CNPJ `00.000.000/0000-00`, CEP `00000-000`, telefone `(00) 0000-0000` ou `(00) 00000-0000`. Nunca imprimir `null`, `undefined` ou rótulo de campo vazio [A VALIDAR: omitir ou deixar em branco]. Quantidade por extenso com concordância correta (ex.: "1 (um) Split"; corrige B13). Sem texto duplicado tipo "tipo Tipo Janela" (B12). Cabeçalho com logo e dados da empresa; rodapé com paginação, data de geração, código TH-revisão quando houver e logo do sistema. | §9.7, DEC-32, B1–B13 |
 | RNF-08 | Assinatura do cliente | Assinatura eletrônica simples (DEC-24). Evidências gravadas: ID do usuário, nome, e-mail, data/hora com fuso, IP, user-agent [A VALIDAR], hash SHA-256 do PDF assinado, texto do aceite exibido (§10 P5). O PDF final inclui uma página ou bloco de evidências da assinatura. Documento assinado é imutável. | DEC-16, DEC-20, DEC-24 |
 | RNF-09 | Assinatura do RT | Certificado ICP-Brasil e-CPF. Assinatura automática exige tipo A1 (§10 P4). Arquivo e senha do certificado guardados criptografados, nunca expostos à interface nem a logs. Formato da assinatura no PDF (ex.: PAdES) [A VALIDAR]. | DEC-16, DEC-23 |
-| RNF-10 | IA do relatório | 1. Fornecedor e modelo [A VALIDAR]. 2. Prompt instrui a usar só os dados fornecidos e a não inventar valores. 3. Guardar, por relatório: versão do prompt, modelo usado, texto gerado e texto final. 4. Falha da IA não bloqueia o fluxo (texto manual permitido). 5. Tempo máximo de geração [A VALIDAR]. | DEC-09, DEC-38 |
+| RNF-10 | IA do relatório | 1. Fornecedor Anthropic, modelo Claude Sonnet 5.5 (`claude-sonnet-5-5`) (DEC-44). 2. Prompt instrui a usar só os dados fornecidos e a não inventar valores. 3. Guardar, por relatório: versão do prompt, modelo usado, texto gerado e texto final. 4. Falha da IA não bloqueia o fluxo (texto manual permitido). 5. Tempo máximo de geração [A VALIDAR]. | DEC-09, DEC-38 |
 | RNF-11 | Fotos | Compressão no próprio celular antes do envio: JPEG, lado maior 1600 px, qualidade 0,7 (AF-17). Guardar data/hora da captura. Limites e formatos (decisão D4): até 10 fotos por equipamento, 10 MB por foto; aceita JPEG, PNG, WebP e HEIC na escolha e envia sempre JPEG; uma foto por requisição (RN-185). | DEC-09, decisão D4 |
 | RNF-12 | Data e fuso | Datas de negócio (mês previsto, Pendente no dia seguinte) calculadas no fuso `America/Sao_Paulo` (inferido: empresa em SC). Timestamps gravados em UTC. O processamento diário roda às 00:05 `America/Sao_Paulo` (decisão C1). | DEC-25 |
 | RNF-13 | Disponibilidade e backup | Backup diário do banco e dos arquivos com restauração testada. Metas adotadas (AF-20): disponibilidade mensal de 99,5% (06 DSP-01), perda máxima de 24 h de dados (DSP-03), retenção do backup externo de 30 diários + 12 mensais (05 ARQ-09). | 06 §4; AF-20 |
@@ -648,7 +664,7 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
 | Notificação por e-mail, WhatsApp ou SMS sobre agenda | DEC-40 |
 | Faixa de aceitação / alarme de medição fora do padrão | DEC-10 |
 | Procedimento detalhado por atividade | DEC-27 |
-| Financeiro, faturamento, propostas comerciais, estoque de peças | Não citados pelo usuário. O código TH é só texto digitado (DEC-02) |
+| Financeiro, faturamento, cobrança, cálculo ou aplicação de reajuste, propostas comerciais, estoque de peças | Não citados pelo usuário. O código TH é só texto digitado (DEC-02). Exceção (DEC-43, 06/12/2026): valor total e índice de reajuste do contrato entram **só como dado cadastral**, visível ao ADM |
 | Reproduzir o layout do Frigus | DEC-01 |
 
 ---

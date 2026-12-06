@@ -1,5 +1,6 @@
 # Auditoria final antes do desenvolvimento
 
+> **Atualização de 06/12/2026:** DEC-43 e DEC-44 (Etapa 11); a transferência internacional na IA saiu dos itens abertos (§6).
 > **Situação em 27/10/2026:** o usuário respondeu todos os itens. As decisões estão registradas como **AF-01 a AF-20** na §5 e já foram aplicadas nos documentos; o que continua aberto, sem travar o código, está na §6; o novo veredito está na §7. As seções 1 a 4 abaixo ficam como registro da auditoria de 22/10/2026.
 
 Data: 22/10/2026. Documentos lidos: CLAUDE.md, 00-escopo-prd, 01-analise-pmocs-existentes, 02-regras-de-negocio, 03-modelo-de-dados, 04-fluxos-e-telas, 05-stack-e-arquitetura, 06-seguranca-e-operacao e glossario. Nenhum documento foi alterado nesta auditoria; as mudanças vieram depois, com as respostas (§5).
@@ -403,6 +404,10 @@ De onde veio cada antigo `PEND` (para quem achar o ID em algum texto antigo):
 | CPF, cargo ou localização no comprovante | Não coletar (R2 2.9 a). Só muda com decisão nova. | — |
 | Confirmações técnicas dos spikes S-01 a S-06 | Seguir o desenho dos docs; se um spike reprovar, parar e perguntar. | A etapa indicada no doc 07 |
 | Demais `[A VALIDAR]` pontuais nos docs (textos de tela, limites, prazos de link) | Implementar como descrito, isolado em configuração (CLAUDE.md, "Sempre"). | — |
+| Provedor de hospedagem (05 ADR-02 suspenso em 06/12/2026: o usuário não vai usar a Vercel) | Nenhum código novo que dependa só da Vercel; o que já existe (cron, `maxDuration`, cabeçalhos) fica como está até a escolha. | Deploy (depois da Etapa 11) |
+| DPA da Anthropic com cláusulas-padrão da ANPD (06 LG-40) | A transferência internacional foi assumida pelo usuário (ver atualização abaixo); falta só conferir o documento do fornecedor. | Deploy com a IA ligada (Etapa 11.3) |
+
+**Atualização de 06/12/2026 (Etapa 11, doc 07):** o usuário **assumiu por escrito** a transferência internacional dos dados da visita para a Anthropic (05 ARQ-12), com a condição de que dados do cliente e do local não vão no prompt; o item sai da lista de `[A VALIDAR – advogado]` (DEC-44, doc 00 §1.4). Também escolheu o modelo (Claude Sonnet 5.5, fecha 05 ARQ-11), aceitou os limites da 06 SEG-65 e fixou o teto da 06 FIN-12 em US$ 20/mês. Valor e reajuste do contrato entraram como dado cadastral (DEC-43). Novo `[A VALIDAR]` pontual: limites do % de reajuste (> 0 e ≤ 100; RN-195).
 
 ## 7. Novo veredito
 
