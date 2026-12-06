@@ -1,6 +1,7 @@
 import "server-only";
 import { normalizarCnpj } from "@/lib/cnpj";
 import { type FiltrosDoPainel, type GrupoDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
+import { exigePercentual } from "@/lib/reajuste";
 import { can } from "@/modules/autorizacao";
 import { tornarHistoricoNaTransacao } from "@/modules/pmoc";
 import type { RequestContext } from "@/server/context";
@@ -337,6 +338,8 @@ export interface ContratoCompleto extends repo.Contrato {
   podeExcluir: boolean;
   /** TL-112 "Criar PMOC": sem PMOC e contrato não `ENCERRADO`/`CANCELADO` (RN-001, RN-017). */
   podeCriarPmoc: boolean;
+  /** DEC-43: valor e índice de reajuste; `null` para quem não é ADM (RN-196). */
+  financeiro: repo.FinanceiroContrato | null;
 }
 
 /** TL-110 aba Contratos e PMOC. `null` = local não encontrado ou de outro cliente (RN-162). */
@@ -361,12 +364,22 @@ export async function obterContrato(
   agora = new Date(),
 ): Promise<ContratoCompleto | null> {
   if (!ehUuid(id)) return null;
-  const c = await deps.db.withTransaction(ctx, (tx) => repo.buscarContrato(tx, id));
-  if (!c || !podeLer(ctx, c.clienteId)) return null;
+  const lido = await deps.db.withTransaction(ctx, async (tx) => {
+    const c = await repo.buscarContrato(tx, id);
+    if (!c || !podeLer(ctx, c.clienteId)) return null;
+    // RN-196 / CA-07.7: valor e reajuste só para o ADM; para os outros, nem são lidos.
+    const financeiro = can(ctx, "contrato.valor.ler")
+      ? await repo.buscarFinanceiroDoContrato(tx, id)
+      : null;
+    return { c, financeiro };
+  });
+  if (!lido) return null;
+  const { c, financeiro } = lido;
   // RN-017: pelas datas, sem esperar o processamento diário atualizar o estado gravado (RN-142).
   const estadoHoje = estadoDoContrato(c.situacao, c.inicio, c.fim, hojeEmSaoPaulo(agora));
   return {
     ...c,
+    financeiro,
     podeCancelar: podeCancelar(c.situacao),
     podeRenovar: podeRenovar(c.situacao, c.temPosterior),
     podeConfirmarRenovacao:
@@ -376,16 +389,36 @@ export async function obterContrato(
   };
 }
 
-/** FL-06 renovar passo 2: dados do contrato novo a partir do anterior (início sugerido). */
+/**
+ * FL-06 renovar passo 2: dados do contrato novo a partir do anterior (início sugerido) e, para o ADM,
+ * valor, índice e % copiados (RN-197; CA-15.2). É só pré-preenchimento: o servidor valida o que vier
+ * no salvar (RN-195).
+ */
 export async function sugestaoDeRenovacao(
   ctx: RequestContext,
   anteriorId: string,
   deps: ClientesDeps,
-): Promise<{ localId: string; anteriorId: string; inicio: string } | null> {
+): Promise<{
+  localId: string;
+  anteriorId: string;
+  inicio: string;
+  financeiro: repo.FinanceiroContrato | null;
+} | null> {
   const a = await obterContrato(ctx, anteriorId, deps);
   if (!a?.podeRenovar) return null;
-  return { localId: a.localId, anteriorId: a.id, inicio: diaSeguinte(a.fim) };
+  return {
+    localId: a.localId,
+    anteriorId: a.id,
+    inicio: diaSeguinte(a.fim),
+    financeiro: a.financeiro,
+  };
 }
+
+/** RN-195 / CA-07.5: com índice que não é "Percentual fixo", o % nunca é gravado. */
+const comPercentualCoerente = <T extends repo.DadosContrato>(v: T): T => ({
+  ...v,
+  percentual: exigePercentual(v.indice) ? v.percentual : null,
+});
 
 /**
  * FL-06 criar (e renovar, com `anteriorId` do mesmo local): RN-176, RN-143; estado por RN-142.
@@ -398,7 +431,7 @@ export async function criarContrato(
   agora = new Date(),
 ): Promise<{ id: string }> {
   exigirEscrita(ctx);
-  const v = criarContratoSchema.parse(input);
+  const v = comPercentualCoerente(criarContratoSchema.parse(input));
   return escrever(ctx, deps, async (tx) => {
     await repo.travarLocal(tx, v.localId);
     if (!(await repo.buscarLocal(tx, v.localId))) throw naoEncontrado("Local");
@@ -422,7 +455,7 @@ export async function atualizarContrato(
   agora = new Date(),
 ): Promise<void> {
   exigirEscrita(ctx);
-  const v = atualizarContratoSchema.parse(input);
+  const v = comPercentualCoerente(atualizarContratoSchema.parse(input));
   await escrever(ctx, deps, async (tx) => {
     const c = await repo.buscarContrato(tx, v.id);
     if (!c) throw naoEncontrado("Contrato");

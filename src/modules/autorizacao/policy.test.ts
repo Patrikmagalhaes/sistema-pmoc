@@ -53,6 +53,12 @@ describe("can – matriz de permissões (PRD §3.2, RN-160 a RN-168)", () => {
     expect(can(tec, "pendencia.resolver")).toBe(false);
   });
 
+  it("RN-196 / CA-07.7: valor e índice de reajuste do contrato só para o ADM", () => {
+    expect(can(adm, "contrato.valor.ler")).toBe(true);
+    expect(can(cli, "contrato.valor.ler", { clientId: C1 })).toBe(false);
+    expect(can(tec, "contrato.valor.ler", { assignedTechnicianUserId: U1 })).toBe(false);
+  });
+
   it("TECNICO lê visita atribuída a ele ou finalizada por ele (RN-165)", () => {
     expect(can(tec, "visita.ler", { assignedTechnicianUserId: U1 })).toBe(true);
     expect(can(tec, "visita.ler", { finalizedByUserId: U1 })).toBe(true);

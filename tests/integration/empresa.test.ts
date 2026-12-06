@@ -503,8 +503,9 @@ describe("E-02.7 (RF-04.5)", () => {
       const [s] = await tx`INSERT INTO site (client_id, name, address_street, address_number,
           address_city, address_state, address_zip)
         VALUES (${c?.id}, 'Unidade', 'Rua', '1', 'Joinville', 'SC', '89201000') RETURNING id`;
-      const [k] = await tx`INSERT INTO contract (site_id, start_date, end_date, art_number, status)
-        VALUES (${s?.id}, '2026-01-01', '2026-12-31', 'ART', 'VIGENTE') RETURNING id`;
+      const [k] =
+        await tx`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
+        VALUES (${s?.id}, '2026-01-01', '2026-12-31', 'ART', 'VIGENTE', 12000, 'IPCA') RETURNING id`;
       await tx`INSERT INTO pmoc (contract_id, status, current_version_number, first_issued_at)
         VALUES (${k?.id}, 'EMITIDO', 1, now())`;
     });

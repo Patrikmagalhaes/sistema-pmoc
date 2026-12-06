@@ -9,6 +9,7 @@ export const ACTIONS = [
   "empresa.gerenciar", // empresa executora, RT e certificado e-CPF
   "cadastro.escrever", // clientes, locais, contratos
   "cadastro.ler",
+  "contrato.valor.ler", // valor total e índice de reajuste do contrato (DEC-43; RN-196)
   "biblioteca.gerenciar", // tipos de equipamento e atividades
   "equipamento.escrever",
   "equipamento.ler",
@@ -62,6 +63,7 @@ const MATRIX: Matrix = {
   "empresa.gerenciar": { ADM: true },
   "cadastro.escrever": { ADM: true },
   "cadastro.ler": { ADM: true, CLIENTE: ownClient },
+  "contrato.valor.ler": { ADM: true }, // RN-196: nunca CLIENTE nem TECNICO
   "biblioteca.gerenciar": { ADM: true },
   "equipamento.escrever": { ADM: true },
   "equipamento.ler": { ADM: true, TECNICO: ownVisit, CLIENTE: ownClient },

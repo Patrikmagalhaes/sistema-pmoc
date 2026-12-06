@@ -520,7 +520,7 @@ test("FL-04: ADM cria cliente e local; código gerado; exclusão bloqueada com m
 const LOCAL_SEED_A = "00000000-0000-4000-8000-0000000000e1";
 const CONTRATO_SEED_A = "00000000-0000-4000-8000-0000000000f1";
 
-test("FL-06: sobreposição, renovar, confirmar renovação e cancelar (CA-07.1, CA-07.2, RN-192, RN-144)", async ({
+test("FL-06: sobreposição, renovar, confirmar renovação e cancelar (CA-07.1, CA-07.2, CA-07.4, CA-07.5, CA-15.2, RN-192, RN-144)", async ({
   page,
 }) => {
   test.skip(!segredoAdm, "depende do segundo fator do ADM");
@@ -534,7 +534,14 @@ test("FL-06: sobreposição, renovar, confirmar renovação e cancelar (CA-07.1,
   await page.getByLabel("Data de fim").fill("2027-05-31");
   await page.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByText("Informe o nº da ART.")).toBeVisible(); // CA-07.2
+  await expect(page.getByText("Informe o valor total do contrato.")).toBeVisible(); // CA-07.4
+  await expect(page.getByText("Escolha o índice de reajuste.")).toBeVisible(); // E-06.9
   await page.getByLabel("Nº da ART").fill("ART-E2E-1");
+  // Máscara de R$ (TL-112): os dígitos preenchem da direita, com 2 casas
+  await page.getByLabel("Valor total").fill("1200000");
+  await expect(page.getByLabel("Valor total")).toHaveValue("R$ 12.000,00");
+  await page.getByLabel("Índice de reajuste").selectOption({ label: "IPCA" });
+  await expect(page.getByLabel("Percentual de reajuste (%)")).toHaveCount(0); // CA-07.5
   await page.getByRole("button", { name: "Salvar" }).click();
   await expect(page.locator('[data-slot="erro-campo"]')).toHaveText(
     "Período sobrepõe o contrato 01/01/2026–31/12/2026.",
@@ -545,6 +552,21 @@ test("FL-06: sobreposição, renovar, confirmar renovação e cancelar (CA-07.1,
   await page.getByRole("link", { name: "Renovar" }).click();
   await expect(page.getByRole("heading", { name: "Renovar contrato" })).toBeVisible();
   await expect(page.getByLabel("Data de início")).toHaveValue("2027-01-01");
+  // CA-15.2 / RN-197: valor, índice e % vêm do anterior (seed: R$ 98.765,43, fixo de 4,32 %)
+  await expect(page.getByLabel("Valor total")).toHaveValue("R$ 98.765,43");
+  await expect(page.getByLabel("Índice de reajuste")).toHaveValue("PERCENTUAL_FIXO");
+  await expect(page.getByLabel("Percentual de reajuste (%)")).toHaveValue("4,32");
+  await page.getByLabel("Valor total").fill("1260000");
+  // E-06.10: o % é limpo quando o índice muda e volta a ser exigido com "Percentual fixo"
+  await page.getByLabel("Índice de reajuste").selectOption({ label: "IPCA" });
+  await expect(page.getByLabel("Percentual de reajuste (%)")).toHaveCount(0);
+  await page.getByLabel("Índice de reajuste").selectOption({ label: "Percentual fixo" });
+  await expect(page.getByLabel("Percentual de reajuste (%)")).toHaveValue("");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(
+    page.getByText("Informe o percentual de reajuste (maior que 0 e até 100)."),
+  ).toBeVisible();
+  await page.getByLabel("Índice de reajuste").selectOption({ label: "IPCA" });
   await page.getByLabel("Data de fim").fill("2027-12-31");
   await page.getByLabel("Nº da ART").fill("ART-E2E-2");
   await page.getByLabel("Código TH (opcional)").fill("TH12326");
@@ -552,6 +574,8 @@ test("FL-06: sobreposição, renovar, confirmar renovação e cancelar (CA-07.1,
   await page.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByText("Contrato salvo: 12 meses.")).toBeVisible();
   await expect(page.getByText("Renovação ainda não confirmada")).toBeVisible();
+  await expect(page.getByLabel("Valor total")).toHaveValue("R$ 12.600,00");
+  await expect(page.getByLabel("Índice de reajuste")).toHaveValue("IPCA");
 
   // Confirmar renovação (UF-09): o PMOC anterior vira Histórico
   await page.getByRole("button", { name: "Confirmar renovação" }).click();
@@ -579,6 +603,8 @@ test("FL-06: sobreposição, renovar, confirmar renovação e cancelar (CA-07.1,
   // Contrato cancelado: só leitura (a ART aparece, sem campo editável)
   await expect(page.getByLabel("Nº da ART")).toHaveCount(0);
   await expect(valorDoTermo(page, "Nº da ART")).toHaveText("ART-E2E-2");
+  await expect(valorDoTermo(page, "Valor total")).toHaveText("R$ 12.600,00");
+  await expect(valorDoTermo(page, "Índice de reajuste")).toHaveText("IPCA");
 });
 
 // ---- Etapa 3 – TL-111 – equipamentos (FL-07; RF-09; RN-046, RN-048) ---------------------------

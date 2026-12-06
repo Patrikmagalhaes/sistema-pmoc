@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { cnpjValido, normalizarCnpj } from "@/lib/cnpj";
 import { enderecoSchema, telefoneOpcional } from "@/lib/endereco";
+import {
+  ehIndiceReajuste,
+  exigePercentual,
+  type IndiceReajuste,
+  MSG_INDICE,
+  MSG_PERCENTUAL,
+  MSG_VALOR,
+  percentualReajusteValido,
+  valorTotalValido,
+} from "@/lib/reajuste";
 import { dataValida } from "./domain/contrato";
 
 const id = z.uuid();
@@ -54,7 +64,11 @@ export type CriarLocalInput = z.input<typeof criarLocalSchema>;
 export const atualizarLocalSchema = z.object({ id, rowVersion: versao }).and(dadosLocal);
 export type AtualizarLocalInput = z.input<typeof atualizarLocalSchema>;
 
-/** RF-07; RN-176; TL-112. Datas de negócio `YYYY-MM-DD`. */
+/**
+ * RF-07; RN-176; RN-195; TL-112. Datas de negócio `YYYY-MM-DD`. Valor e % como texto decimal com
+ * ponto (`"12000.00"`), o mesmo do `numeric` do banco. Com índice que não é `PERCENTUAL_FIXO`, o %
+ * recebido é ignorado e gravado vazio (CA-07.5): o serviço o descarta.
+ */
 const data = (msg: string) => z.string().refine(dataValida, msg);
 const dadosContrato = z
   .object({
@@ -64,10 +78,21 @@ const dadosContrato = z
     art: z.string().trim().min(1, "Informe o nº da ART."),
     th: opcional.refine((v) => !v || v.length <= 30, "O código TH tem até 30 caracteres."),
     revisao: opcional.refine((v) => !v || v.length <= 10, "A revisão tem até 10 caracteres."),
+    // DEC-43 / RN-195: valor total e índice obrigatórios; % só com "Percentual fixo".
+    valor: z.string({ error: MSG_VALOR }).trim().refine(valorTotalValido, MSG_VALOR), // E-06.8
+    indice: z
+      .string({ error: MSG_INDICE })
+      .refine(ehIndiceReajuste, MSG_INDICE) // E-06.9
+      .transform((v) => v as IndiceReajuste),
+    percentual: opcional,
   })
   .refine((v) => v.fim > v.inicio, {
     path: ["fim"],
     message: "A data de fim deve ser depois da de início.", // E-06.1
+  })
+  .refine((v) => !exigePercentual(v.indice) || percentualReajusteValido(v.percentual), {
+    path: ["percentual"],
+    message: MSG_PERCENTUAL, // E-06.10
   });
 
 export const criarContratoSchema = z

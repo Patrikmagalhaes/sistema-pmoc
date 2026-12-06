@@ -89,18 +89,57 @@ describe("regras de coluna do doc 03", () => {
   });
 
   it("contratos não cancelados do mesmo local não se sobrepõem (RN-143)", async () => {
-    const q = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status)
-      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-2', 'A_INICIAR')`;
+    const q = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
+      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-2', 'A_INICIAR', 12000, 'IPCA')`;
     expect(await fails(q)).toMatch(/exclusion|conflicting/i);
   });
 
   it("contrato cancelado exige data e motivo (RN-144) e não conta na sobreposição", async () => {
-    const semMotivo = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status)
-      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-3', 'CANCELADO')`;
+    const semMotivo = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
+      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-3', 'CANCELADO', 12000, 'IPCA')`;
     expect(await fails(semMotivo)).toMatch(/check/i);
-    const ok = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, cancelled_on, cancellation_reason)
-      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-4', 'CANCELADO', '2026-07-01', 'Teste')`;
+    const ok = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, cancelled_on, cancellation_reason, total_value, adjustment_index)
+      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-4', 'CANCELADO', '2026-07-01', 'Teste', 12000, 'IPCA')`;
     await expect(runAndRollback(ok)).resolves.toBeUndefined();
+  });
+
+  it("migração 0026: valor e índice NOT NULL, sem padrão, e CHECKs do % (RN-195; DM-24; MG-04)", async () => {
+    // Contrato cancelado: fora da regra de sobreposição, então só os CHECKs da 0026 decidem.
+    const contrato = (colunas: string, valores: string) =>
+      sql.raw(`INSERT INTO contract (site_id, start_date, end_date, art_number, status, cancelled_on,
+          cancellation_reason${colunas})
+        VALUES ('${SEED.siteAId}', '2026-06-01', '2027-05-31', 'ART-0026', 'CANCELADO', '2026-07-01',
+          'Teste'${valores})`);
+    expect(await fails(contrato("", ""))).toMatch(/null value.*total_value/i);
+    expect(await fails(contrato(", total_value", ", 1000"))).toMatch(
+      /null value.*adjustment_index/i,
+    );
+    const comValor = (indice: string, extra = "", valor = "1000") =>
+      contrato(
+        `, total_value, adjustment_index${extra ? ", adjustment_percent" : ""}`,
+        `, ${valor}, '${indice}'${extra ? `, ${extra}` : ""}`,
+      );
+    expect(await fails(comValor("IPCA", "", "0"))).toMatch(/contract_total_value_positive/);
+    expect(await fails(comValor("IPCA", "", "-5"))).toMatch(/contract_total_value_positive/);
+    expect(await fails(comValor("IGP-M"))).toMatch(/contract_adjustment_index_check/);
+    expect(await fails(comValor("PERCENTUAL_FIXO"))).toMatch(
+      /contract_adjustment_percent_when_fixed/,
+    );
+    expect(await fails(comValor("IPCA", "5"))).toMatch(/contract_adjustment_percent_when_fixed/);
+    expect(await fails(comValor("PERCENTUAL_FIXO", "0"))).toMatch(
+      /contract_adjustment_percent_range/,
+    );
+    expect(await fails(comValor("PERCENTUAL_FIXO", "100.01"))).toMatch(
+      /contract_adjustment_percent_range/,
+    );
+    for (const ok of [
+      comValor("PERCENTUAL_FIXO", "100"),
+      comValor("PERCENTUAL_FIXO", "0.01"),
+      comValor("SEM_REAJUSTE"),
+      comValor("INPC", "", "0.01"),
+    ]) {
+      await expect(runAndRollback(ok)).resolves.toBeUndefined();
+    }
   });
 
   it("equipamento: grupo precisa pertencer ao tipo (FK composta, RN-041)", async () => {

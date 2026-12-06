@@ -196,7 +196,14 @@ export async function popularDemo(
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const { id: contratoId } = await criarContrato(
     adm(),
-    { localId, inicio: iso(inicio), fim: iso(fim), art: "ART-DEMO-1" },
+    {
+      localId,
+      inicio: iso(inicio),
+      fim: iso(fim),
+      art: "ART-DEMO-1",
+      valor: "12000.00",
+      indice: "IPCA",
+    },
     deps,
   );
   const { id: pmocId } = await criarPmoc(adm(), { contratoId, copiarDoAnterior: false }, deps);
@@ -275,6 +282,8 @@ export async function popularVisitasDoTecnico(
       inicio: iso(new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth(), 1))),
       fim: iso(new Date(Date.UTC(hoje.getFullYear() + 1, hoje.getMonth(), 0))),
       art: "ART-APP-1",
+      valor: "8500.00",
+      indice: "IGP_M",
     },
     deps,
   );
@@ -390,6 +399,9 @@ export async function popularPortal(
       inicio: iso(new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth(), 1))),
       fim: iso(new Date(Date.UTC(hoje.getFullYear() + 1, hoje.getMonth(), 0))),
       art: "ART-PORTAL-1",
+      valor: "12000.00",
+      indice: "PERCENTUAL_FIXO",
+      percentual: "5.00",
     },
     deps,
   );

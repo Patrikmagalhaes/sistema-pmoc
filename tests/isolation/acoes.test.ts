@@ -689,3 +689,66 @@ describe("CLIENTE A pedindo dado do B recebe null, que a tela devolve como 404 (
     expect((erro as { codigo?: string } | null)?.codigo).toBe("SEM_PERMISSAO");
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 4. Valor e reajuste do contrato (DEC-43): só o ADM
+// ---------------------------------------------------------------------------------------------
+
+describe("RN-196 / CA-07.7: valor, índice e % do contrato nunca saem para CLIENTE nem TECNICO", () => {
+  // O seed grava R$ 98.765,43 com "Percentual fixo" de 4,32 % nos dois contratos.
+  const vazou = (r: unknown) =>
+    /98765|PERCENTUAL_FIXO|4\.32|financeiro"\s*:\s*\{/.test(JSON.stringify(r));
+
+  it("o ADM recebe os três campos (controle do teste)", async () => {
+    const c = await obterContrato(admCtx(), S.contractAId, d);
+    expect(c?.financeiro).toEqual({
+      valor: "98765.43",
+      indice: "PERCENTUAL_FIXO",
+      percentual: "4.32",
+    });
+    expect(vazou(c)).toBe(true);
+  });
+
+  it("CLIENTE dono do contrato o lê sem valor, índice e %", async () => {
+    const c = await obterContrato(clientCtx("A"), S.contractAId, d);
+    expect(c).not.toBeNull();
+    expect(c?.financeiro).toBeNull();
+    expect(vazou(c)).toBe(false);
+    expect(vazou(await listarContratosDoLocal(clientCtx("A"), S.siteAId, d))).toBe(false);
+  });
+
+  it("portal do cliente (TL-300 a TL-306) sem valor, índice e %", async () => {
+    const a = clientCtx("A");
+    const f = { localId: null, de: null, ate: null, estado: null, pagina: 1, porPagina: 50 };
+    const respostas = [
+      await cabecalhoDoPortal(a, d),
+      await pmocsDoPortal(a, { localId: null }, d),
+      await pmocDoPortal(a, S.pmocAId, d),
+      await relatoriosDoPortal(a, f, d),
+      await visitasDoPortal(a, { aba: "PROXIMAS", localId: null, pagina: 1, porPagina: 50 }, d),
+      await visitasDoPortal(a, { aba: "REALIZADAS", localId: null, pagina: 1, porPagina: 50 }, d),
+      await equipamentosDoPortal(a, { localId: null, tipoId: null }, d),
+    ];
+    for (const r of respostas) expect(vazou(r)).toBe(false);
+  });
+
+  it("TECNICO não lê o contrato, e a visita dele não traz valor, índice nem %", async () => {
+    expect(await obterContrato(technicianCtx(), S.contractAId, d)).toBeNull();
+    expect(vazou(await obterVisita(technicianCtx(), S.visitAId, d))).toBe(false);
+  });
+
+  it("fora do repo de clientes, nenhuma consulta do código cita as colunas (03 RN-196)", () => {
+    const raiz = join(process.cwd(), "src");
+    const arquivos = (dir: string): string[] =>
+      readdirSync(dir).flatMap((n) => {
+        const p = join(dir, n);
+        return statSync(p).isDirectory() ? arquivos(p) : /\.tsx?$/.test(n) ? [p] : [];
+      });
+    const citam = arquivos(raiz)
+      .filter((p) =>
+        /total_value|adjustment_index|adjustment_percent/.test(readFileSync(p, "utf8")),
+      )
+      .map((p) => relative(raiz, p).split(sep).join("/"));
+    expect(citam).toEqual(["modules/clientes/repo.ts"]);
+  });
+});

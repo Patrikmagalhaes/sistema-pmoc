@@ -1,6 +1,7 @@
 import "server-only";
 import { type SQL, sql } from "drizzle-orm";
 import type { Endereco } from "@/lib/endereco";
+import type { IndiceReajuste } from "@/lib/reajuste";
 import type { Tx } from "@/server/db";
 
 /** MOD-03: único arquivo do módulo `clientes` que fala com o banco. Sempre dentro de `withTransaction`. */
@@ -370,6 +371,31 @@ export interface DadosContrato {
   art: string;
   th: string | null;
   revisao: string | null;
+  /** DEC-43 / RN-195: decimal com ponto (`"12000.00"`). */
+  valor: string;
+  indice: IndiceReajuste;
+  /** Só com `PERCENTUAL_FIXO`; `null` nos outros (CHECK da 0026). */
+  percentual: string | null;
+}
+
+/**
+ * DEC-43 / RN-196: valor e reajuste do contrato. Ficam fora de `colunasContrato` e de toda consulta
+ * do portal e do app do técnico; só o serviço, para o ADM, chama esta leitura (CA-07.7).
+ */
+export interface FinanceiroContrato {
+  valor: string;
+  indice: IndiceReajuste;
+  percentual: string | null;
+}
+
+export async function buscarFinanceiroDoContrato(
+  tx: Tx,
+  id: string,
+): Promise<FinanceiroContrato | null> {
+  const r = await tx.execute(sql`SELECT total_value::text AS valor, adjustment_index AS indice,
+      adjustment_percent::text AS percentual
+    FROM contract WHERE id = ${id} AND deleted_at IS NULL`);
+  return (r[0] as FinanceiroContrato | undefined) ?? null;
 }
 
 export async function inserirContrato(
@@ -380,9 +406,9 @@ export async function inserirContrato(
   anteriorId: string | null,
 ): Promise<string> {
   const r = await tx.execute(sql`INSERT INTO contract (site_id, start_date, end_date, art_number,
-      th_code, revision, status, previous_contract_id)
+      th_code, revision, status, previous_contract_id, total_value, adjustment_index, adjustment_percent)
     VALUES (${localId}, ${c.inicio}::date, ${c.fim}::date, ${c.art}, ${c.th}, ${c.revisao},
-      ${situacao}, ${anteriorId})
+      ${situacao}, ${anteriorId}, ${c.valor}::numeric, ${c.indice}, ${c.percentual}::numeric)
     RETURNING id`);
   return (r[0] as { id: string }).id;
 }
@@ -396,7 +422,8 @@ export async function atualizarContrato(
 ): Promise<boolean> {
   const r = await tx.execute(sql`UPDATE contract SET start_date = ${c.inicio}::date,
       end_date = ${c.fim}::date, art_number = ${c.art}, th_code = ${c.th}, revision = ${c.revisao},
-      status = ${situacao}
+      status = ${situacao}, total_value = ${c.valor}::numeric, adjustment_index = ${c.indice},
+      adjustment_percent = ${c.percentual}::numeric
     WHERE id = ${id} AND row_version = ${rowVersion} AND deleted_at IS NULL RETURNING id`);
   return r.length === 1;
 }

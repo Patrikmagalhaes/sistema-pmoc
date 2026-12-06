@@ -7,17 +7,41 @@ import { Alert } from "@/components/ui/alert";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DescriptionList } from "@/components/ui/description-list";
-import { Field, FieldRow, Input } from "@/components/ui/field";
+import { Field, FieldRow, Input, Select } from "@/components/ui/field";
 import { FormActions } from "@/components/ui/form-actions";
 import { avisar } from "@/components/ui/toaster";
 import { chamarAcao } from "@/lib/chamar-acao";
 import { formatarDataIso } from "@/lib/formato";
+import {
+  campoParaDecimal,
+  decimalParaMascara,
+  exigePercentual,
+  formatarMoeda,
+  formatarPercentual,
+  INDICES_REAJUSTE,
+  type IndiceReajuste,
+  MSG_INDICE,
+  MSG_PERCENTUAL,
+  MSG_VALOR,
+  mascararMoeda,
+  mascararPercentual,
+  percentualReajusteValido,
+  ROTULO_INDICE,
+  valorTotalValido,
+} from "@/lib/reajuste";
 import { useHidratado } from "@/lib/use-hidratado";
 import { atualizarContratoAction, criarContratoAction } from "../clientes/actions";
 
 type Erros = Record<string, string | undefined>;
 
-export interface ContratoEditavel {
+/** DEC-43: valor total e índice de reajuste (decimais com ponto, como no banco). Só o ADM vê. */
+export interface ValorDoContrato {
+  valor: string;
+  indice: IndiceReajuste;
+  percentual: string | null;
+}
+
+export interface ContratoEditavel extends ValorDoContrato {
   id: string;
   rowVersion: number;
   inicio: string;
@@ -28,14 +52,19 @@ export interface ContratoEditavel {
   revisao: string | null;
 }
 
+/** Valor do campo de moeda com o prefixo da máscara (`R$ 12.000,00`). */
+const comPrefixo = (m: string) => (m ? `R$ ${m}` : "");
+
 /**
- * TL-112 – campos do contrato (RF-07; RN-176), em seções Vigência e Documentos (doc 08 §7.3). Datas
- * somente leitura depois da emissão (E-06.4); tudo somente leitura quando cancelado (E-06.7).
+ * TL-112 – campos do contrato (RF-07; RN-176, RN-195), em seções Vigência, Documentos e Valor e
+ * reajuste (doc 08 §7.3). Datas somente leitura depois da emissão (E-06.4); valor e reajuste
+ * editáveis a qualquer momento (RF-07.7); tudo somente leitura quando cancelado (E-06.7).
  */
 export function ContratoForm({
   localId,
   anteriorId,
   inicioSugerido,
+  valorSugerido,
   contrato,
   datasTravadas = false,
   somenteLeitura = false,
@@ -45,6 +74,8 @@ export function ContratoForm({
   anteriorId?: string;
   /** Renovação: dia seguinte ao fim do anterior (UI). */
   inicioSugerido?: string;
+  /** Renovação: valor, índice e % do anterior, editáveis antes de salvar (RN-197). */
+  valorSugerido?: ValorDoContrato | null;
   contrato?: ContratoEditavel;
   datasTravadas?: boolean;
   somenteLeitura?: boolean;
@@ -52,6 +83,10 @@ export function ContratoForm({
   const novo = !contrato;
   const router = useRouter();
   const pronto = useHidratado();
+  const inicial = contrato ?? valorSugerido ?? null;
+  const [valor, setValor] = useState(decimalParaMascara(inicial?.valor));
+  const [indice, setIndice] = useState<string>(inicial?.indice ?? "");
+  const [percentual, setPercentual] = useState(decimalParaMascara(inicial?.percentual));
   const [erros, setErros] = useState<Erros>({});
   const [geral, setGeral] = useState<string | null>(null);
   const [conflito, setConflito] = useState(false);
@@ -68,6 +103,10 @@ export function ContratoForm({
       art: t("art"),
       th: t("th") || null,
       revisao: t("revisao") || null,
+      valor: campoParaDecimal(valor),
+      indice,
+      // CA-07.5: com outro índice, nada vai no %.
+      percentual: exigePercentual(indice) ? campoParaDecimal(percentual) || null : null,
     };
     const e: Erros = {};
     if (!dados.inicio) e.inicio = "Informe a data de início.";
@@ -75,6 +114,11 @@ export function ContratoForm({
     else if (dados.inicio && dados.fim <= dados.inicio)
       e.fim = "A data de fim deve ser depois da de início."; // E-06.1
     if (!dados.art) e.art = "Informe o nº da ART."; // E-06.3
+    if (!valorTotalValido(dados.valor)) e.valor = MSG_VALOR; // E-06.8
+    if (!indice)
+      e.indice = MSG_INDICE; // E-06.9
+    else if (exigePercentual(indice) && !percentualReajusteValido(dados.percentual))
+      e.percentual = MSG_PERCENTUAL; // E-06.10
     setErros(e);
     setGeral(null);
     const primeiro = Object.keys(e)[0];
@@ -116,6 +160,16 @@ export function ContratoForm({
             { rotulo: "Nº da ART", valor: contrato.art },
             { rotulo: "Código TH", valor: contrato.th },
             { rotulo: "Revisão", valor: contrato.revisao },
+            { rotulo: "Valor total", valor: formatarMoeda(contrato.valor) },
+            { rotulo: "Índice de reajuste", valor: ROTULO_INDICE[contrato.indice] },
+            ...(contrato.percentual
+              ? [
+                  {
+                    rotulo: "Percentual de reajuste",
+                    valor: formatarPercentual(contrato.percentual),
+                  },
+                ]
+              : []),
           ]}
         />
       </Card>
@@ -180,6 +234,56 @@ export function ContratoForm({
         </FieldRow>
       </Card>
 
+      {/* DEC-43: só dado cadastral (o sistema não calcula reajuste); só o ADM vê (RN-196). */}
+      <Card titulo="Valor e reajuste">
+        <FieldRow>
+          <Field id="valor" label="Valor total" erro={erros.valor}>
+            <Input
+              name="valor"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="R$ 0,00"
+              value={comPrefixo(valor)}
+              onChange={(ev) => setValor(mascararMoeda(ev.target.value))}
+              className="tabular-nums"
+            />
+          </Field>
+          <Field id="indice" label="Índice de reajuste" erro={erros.indice}>
+            <Select
+              name="indice"
+              value={indice}
+              onChange={(ev) => {
+                setIndice(ev.target.value);
+                // TL-112: o % some e é limpo quando o índice deixa de ser "Percentual fixo".
+                if (!exigePercentual(ev.target.value)) setPercentual("");
+              }}
+              // Controlado: antes da hidratação a escolha se perderia.
+              disabled={!pronto}
+            >
+              <option value="">Selecione…</option>
+              {INDICES_REAJUSTE.map((i) => (
+                <option key={i} value={i}>
+                  {ROTULO_INDICE[i]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {exigePercentual(indice) && (
+            <Field id="percentual" label="Percentual de reajuste (%)" erro={erros.percentual}>
+              <Input
+                name="percentual"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="0,00"
+                value={percentual}
+                onChange={(ev) => setPercentual(mascararPercentual(ev.target.value))}
+                className="tabular-nums"
+              />
+            </Field>
+          )}
+        </FieldRow>
+      </Card>
+
       <FormActions>
         {novo ? (
           <Link
@@ -195,6 +299,9 @@ export function ContratoForm({
             onClick={() => {
               setErros({});
               setGeral(null);
+              setValor(decimalParaMascara(contrato.valor));
+              setIndice(contrato.indice);
+              setPercentual(decimalParaMascara(contrato.percentual));
             }}
           >
             Cancelar

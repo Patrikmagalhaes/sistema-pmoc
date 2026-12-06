@@ -32,7 +32,8 @@ export default async function ContratoPage({
   const s = await exigirArea(["ADM"]);
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const c = await obterContrato(s.ctx, id, { db: getDatabase() });
-  if (!c) notFound();
+  // RN-196: só o ADM recebe valor e reajuste; sem eles, a página do ADM não abre.
+  if (!c?.financeiro) notFound();
   const cancelado = c.situacao === "CANCELADO";
   const vigencia = `${formatarDataIso(c.inicio)} a ${formatarDataIso(c.fim)}`;
 
@@ -145,7 +146,7 @@ export default async function ContratoPage({
       <ContratoForm
         key={c.rowVersion}
         localId={c.localId}
-        contrato={c}
+        contrato={{ ...c, ...c.financeiro }}
         datasTravadas={c.pmocEmitido}
         somenteLeitura={cancelado}
       />

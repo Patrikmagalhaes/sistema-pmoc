@@ -258,7 +258,7 @@ export async function prepararEmissao(nomeDb: string, agora: Date): Promise<Ambi
       }
       const { id: contratoId } = await criarContrato(
         admCtx(),
-        { localId, ...contrato, art: "ART-1" },
+        { localId, ...contrato, art: "ART-1", valor: "12000.00", indice: "IPCA" },
         deps,
         agora,
       );

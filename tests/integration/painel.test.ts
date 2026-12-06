@@ -150,7 +150,14 @@ describe("TL-100 grupos do painel", () => {
     ]);
     await criarContrato(
       admCtx(),
-      { localId: c.localId, inicio: "2027-11-01", fim: "2028-10-31", art: "ART-2" },
+      {
+        localId: c.localId,
+        inicio: "2027-11-01",
+        fim: "2028-10-31",
+        art: "ART-2",
+        valor: "12000.00",
+        indice: "IPCA",
+      },
       amb.deps,
       quase,
     );

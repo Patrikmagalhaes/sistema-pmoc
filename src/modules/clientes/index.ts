@@ -4,6 +4,7 @@ export type {
   ClienteResumo,
   Contrato,
   ContratoAVencer,
+  FinanceiroContrato,
   LinhaCliente,
   LinhaContrato,
   LinhaLocal,

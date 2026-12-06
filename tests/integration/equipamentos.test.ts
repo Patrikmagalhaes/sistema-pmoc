@@ -109,8 +109,9 @@ const obter = async (id: string) =>
 async function criarPmoc(localId: string, status: "EMITIDO" | "HISTORICO" = "EMITIDO") {
   return owner.begin(async (tx) => {
     await tx`SELECT set_config('app.source', 'SISTEMA', true)`;
-    const [k] = await tx`INSERT INTO contract (site_id, start_date, end_date, art_number, status)
-      VALUES (${localId}, '2026-01-01', '2026-12-31', 'ART-T', 'VIGENTE') RETURNING id`;
+    const [k] =
+      await tx`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
+      VALUES (${localId}, '2026-01-01', '2026-12-31', 'ART-T', 'VIGENTE', 12000, 'IPCA') RETURNING id`;
     const [p] = await tx`INSERT INTO pmoc (contract_id, status, historic_since,
         current_version_number, first_issued_at)
       VALUES (${k?.id}, ${status}, ${status === "HISTORICO" ? new Date() : null},

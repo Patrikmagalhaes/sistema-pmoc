@@ -11,7 +11,8 @@ export const metadata = { title: "Novo contrato – Sistema PMOC" };
 
 /**
  * TL-112 vazio (FL-06 criar), aberto da aba Contratos do local (`?local=`). Com `&anterior=`, é a
- * renovação (FL-06 renovar passo 2): início sugerido no dia seguinte ao fim do anterior.
+ * renovação (FL-06 renovar passo 2): início sugerido no dia seguinte ao fim do anterior; valor,
+ * índice e % copiados do anterior (RN-197).
  */
 export default async function NovoContratoPage({
   searchParams,
@@ -44,13 +45,15 @@ export default async function NovoContratoPage({
       {renovacao && (
         <Alert tom="info">
           Renovação do contrato anterior. Início sugerido: {formatarDataIso(renovacao.inicio)}.
-          Salvar não confirma a renovação: use "Confirmar renovação" no contrato novo.
+          Valor total, índice e percentual de reajuste vieram do contrato anterior: altere se
+          precisar. Salvar não confirma a renovação: use "Confirmar renovação" no contrato novo.
         </Alert>
       )}
       <ContratoForm
         localId={local.id}
         anteriorId={renovacao?.anteriorId}
         inicioSugerido={renovacao?.inicio}
+        valorSugerido={renovacao?.financeiro}
       />
     </Page>
   );

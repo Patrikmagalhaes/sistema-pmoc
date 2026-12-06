@@ -40,6 +40,9 @@ async function assinar(page: Page) {
   await expect(page.getByRole("button", { name: "Assinar" })).toHaveCount(0); // CA-14.2
 }
 
+/** RN-196: textos que denunciariam o valor ou o reajuste do contrato da demonstração. */
+const SEM_VALOR_DO_CONTRATO = /12\.000,00|12000|Percentual fixo|reajuste|Valor total/i;
+
 test("FL-16 e FL-17: a cliente vê o início, assina o PMOC e o relatório e baixa a ficha", async ({
   page,
 }) => {
@@ -58,6 +61,8 @@ test("FL-16 e FL-17: a cliente vê o início, assina o PMOC e o relatório e bai
   await test.step("TL-302 → TL-303: assina o PMOC (RF-14)", async () => {
     await page.getByRole("link", { name: "PMOCs" }).first().click();
     await expect(page).toHaveURL(/\/cliente\/pmocs$/, { timeout: 60_000 });
+    // CA-07.7 / RN-196: nada de valor, índice ou % do contrato (demo: R$ 12.000,00, fixo de 5,00 %)
+    await expect(page.locator("main")).not.toContainText(SEM_VALOR_DO_CONTRATO);
     await page
       .getByRole("link", { name: new RegExp(demo.portal.localNome) })
       .first()
@@ -66,6 +71,7 @@ test("FL-16 e FL-17: a cliente vê o início, assina o PMOC e o relatório e bai
       timeout: 60_000,
     });
     await expect(page.getByText("Aguardando sua assinatura")).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(SEM_VALOR_DO_CONTRATO);
     await assinar(page);
     await expect(page.getByRole("link", { name: "Baixar PDF assinado" })).toBeVisible(); // CA-27.2
   });

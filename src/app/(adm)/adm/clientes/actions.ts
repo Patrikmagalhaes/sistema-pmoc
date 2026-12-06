@@ -136,6 +136,10 @@ const dadosContrato = {
   art: z.string(),
   th: z.string().nullish(),
   revisao: z.string().nullish(),
+  // DEC-43: validados no serviço (RN-195; E-06.8 a E-06.10).
+  valor: z.string(),
+  indice: z.string(),
+  percentual: z.string().nullish(),
 };
 
 /** TL-112 "Salvar" (criação e renovação, com `anteriorId`). */

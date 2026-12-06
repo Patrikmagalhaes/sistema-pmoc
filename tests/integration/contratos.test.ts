@@ -69,11 +69,15 @@ async function novoLocal(): Promise<string> {
   return (await criarLocal(admCtx(), { clienteId: id, nome: "Unidade", endereco }, deps)).id;
 }
 
+/** DEC-43 / RN-195: valor e índice obrigatórios em todo contrato. */
+const VALOR = { valor: "12000.00", indice: "IPCA" };
+
 const contrato = (localId: string, inicio: string, fim: string, extra = {}) => ({
   localId,
   inicio,
   fim,
   art: "ART-123",
+  ...VALOR,
   ...extra,
 });
 
@@ -151,7 +155,14 @@ describe("criar e editar (RF-07; RN-022, RN-142, RN-176; E-06.1, E-06.3)", () =>
     const c = await novoContrato(l, "2027-01-01", "2027-12-31");
     await atualizarContrato(
       admCtx(),
-      { id: c.id, rowVersion: c.rowVersion, inicio: "2026-11-01", fim: "2027-10-31", art: "ART-9" },
+      {
+        id: c.id,
+        rowVersion: c.rowVersion,
+        inicio: "2026-11-01",
+        fim: "2027-10-31",
+        art: "ART-9",
+        ...VALOR,
+      },
       deps,
       AGORA,
     );
@@ -163,7 +174,7 @@ describe("criar e editar (RF-07; RN-022, RN-142, RN-176; E-06.1, E-06.3)", () =>
     await expect(
       atualizarContrato(
         admCtx(),
-        { id: c.id, rowVersion: c.rowVersion, inicio: c.inicio, fim: c.fim, art: "X" },
+        { id: c.id, rowVersion: c.rowVersion, inicio: c.inicio, fim: c.fim, art: "X", ...VALOR },
         deps,
         AGORA,
       ),
@@ -181,7 +192,14 @@ describe("datas travadas após a emissão (RN-145; E-06.4)", () => {
     await expect(
       atualizarContrato(
         admCtx(),
-        { id: c.id, rowVersion: x?.rowVersion ?? 1, inicio: "2026-07-01", fim: c.fim, art: "A" },
+        {
+          id: c.id,
+          rowVersion: x?.rowVersion ?? 1,
+          inicio: "2026-07-01",
+          fim: c.fim,
+          art: "A",
+          ...VALOR,
+        },
         deps,
         AGORA,
       ),
@@ -194,7 +212,14 @@ describe("datas travadas após a emissão (RN-145; E-06.4)", () => {
     ).rejects.toThrow(/travadas/);
     await atualizarContrato(
       admCtx(),
-      { id: c.id, rowVersion: x?.rowVersion ?? 1, inicio: c.inicio, fim: c.fim, art: "ART-NOVA" },
+      {
+        id: c.id,
+        rowVersion: x?.rowVersion ?? 1,
+        inicio: c.inicio,
+        fim: c.fim,
+        art: "ART-NOVA",
+        ...VALOR,
+      },
       deps,
       AGORA,
     );
@@ -244,7 +269,14 @@ describe("cancelar (RN-144; RN-014; E-06.7)", () => {
     await expect(
       atualizarContrato(
         admCtx(),
-        { id: c.id, rowVersion: x?.rowVersion ?? 1, inicio: c.inicio, fim: c.fim, art: "Z" },
+        {
+          id: c.id,
+          rowVersion: x?.rowVersion ?? 1,
+          inicio: c.inicio,
+          fim: c.fim,
+          art: "Z",
+          ...VALOR,
+        },
         deps,
         AGORA,
       ),
@@ -277,7 +309,12 @@ describe("renovar e confirmar renovação (RF-15; RN-192; FL-06)", () => {
     await criarPmoc(a.id, false);
     expect(a.podeRenovar).toBe(true);
     const s = await sugestaoDeRenovacao(admCtx(), a.id, deps);
-    expect(s).toEqual({ localId: l, anteriorId: a.id, inicio: "2027-01-01" });
+    expect(s).toEqual({
+      localId: l,
+      anteriorId: a.id,
+      inicio: "2027-01-01",
+      financeiro: { valor: "12000.00", indice: "IPCA", percentual: null },
+    });
     const n = await novoContrato(l, "2027-01-01", "2027-12-31", { anteriorId: a.id });
     expect(n).toMatchObject({
       anteriorId: a.id,
@@ -343,6 +380,160 @@ describe("excluir (TL-112; E-04.7)", () => {
     });
     expect(await obterContrato(admCtx(), c.id, deps)).toBeNull();
     expect((await listarContratosDoLocal(admCtx(), l, deps))?.map((x) => x.id)).toEqual([com.id]);
+  });
+});
+
+describe("valor e reajuste (DEC-43; RN-195 a RN-197; E-06.8 a E-06.10)", () => {
+  const financeiro = async (id: string) =>
+    (await obterContrato(admCtx(), id, deps))?.financeiro ?? null;
+
+  it("CA-07.4 / E-06.8: sem valor, com zero, negativo ou com 3 casas, bloqueia no campo", async () => {
+    const l = await novoLocal();
+    for (const valor of [undefined, "", "0", "0.00", "-10", "10.001", "abc"]) {
+      await expect(
+        criarContrato(admCtx(), contrato(l, "2027-01-01", "2027-12-31", { valor }), deps, AGORA),
+      ).rejects.toThrow(/Informe o valor total do contrato/);
+    }
+  });
+
+  it("E-06.9: sem índice ou com índice fora do enum, bloqueia", async () => {
+    const l = await novoLocal();
+    for (const indice of [undefined, "", "IGP-M", "SELIC"]) {
+      await expect(
+        criarContrato(admCtx(), contrato(l, "2027-01-01", "2027-12-31", { indice }), deps, AGORA),
+      ).rejects.toThrow(/Escolha o índice de reajuste/);
+    }
+  });
+
+  it("CA-07.5 / E-06.10: Percentual fixo exige % entre 0 e 100; com IPCA, nada vai no %", async () => {
+    const l = await novoLocal();
+    for (const percentual of [undefined, null, "", "0", "100.01", "5.001"]) {
+      await expect(
+        criarContrato(
+          admCtx(),
+          contrato(l, "2027-01-01", "2027-12-31", { indice: "PERCENTUAL_FIXO", percentual }),
+          deps,
+          AGORA,
+        ),
+      ).rejects.toThrow(/percentual de reajuste (maior que 0 e até 100)/);
+    }
+    const ipca = await novoContrato(l, "2027-01-01", "2027-12-31", { percentual: "5.00" });
+    expect(await financeiro(ipca.id)).toEqual({
+      valor: "12000.00",
+      indice: "IPCA",
+      percentual: null,
+    });
+    const l2 = await novoLocal();
+    const fixo = await novoContrato(l2, "2027-01-01", "2027-12-31", {
+      valor: "12000",
+      indice: "PERCENTUAL_FIXO",
+      percentual: "100",
+    });
+    expect(await financeiro(fixo.id)).toEqual({
+      valor: "12000.00",
+      indice: "PERCENTUAL_FIXO",
+      percentual: "100.00",
+    });
+  });
+
+  it("CA-07.6: com PMOC emitido, o % muda de 5,00 para 6,50 e a auditoria guarda o antigo e o novo", async () => {
+    const l = await novoLocal();
+    const c = await novoContrato(l, "2026-11-01", "2027-10-31", {
+      indice: "PERCENTUAL_FIXO",
+      percentual: "5.00",
+    });
+    await criarPmoc(c.id, true);
+    const x = await obterContrato(admCtx(), c.id, deps);
+    expect(x?.pmocEmitido).toBe(true);
+    await atualizarContrato(
+      admCtx(),
+      {
+        id: c.id,
+        rowVersion: x?.rowVersion ?? 1,
+        inicio: c.inicio,
+        fim: c.fim,
+        art: c.art,
+        valor: "12000.00",
+        indice: "PERCENTUAL_FIXO",
+        percentual: "6.50",
+      },
+      deps,
+      AGORA,
+    );
+    expect((await financeiro(c.id))?.percentual).toBe("6.50");
+    const [a] = await owner`SELECT changed_fields, old_values, new_values, actor_role FROM audit_log
+      WHERE table_name = contract AND record_id = ${c.id} AND action = UPDATE
+        AND changed_fields @> ARRAY[adjustment_percent]`;
+    expect(a?.actor_role).toBe("ADM");
+    expect(a?.old_values).toMatchObject({ adjustment_percent: 5 });
+    expect(a?.new_values).toMatchObject({ adjustment_percent: 6.5 });
+  });
+
+  it("RF-07.7: troca para IPCA limpa o %; contrato cancelado não muda (E-06.7)", async () => {
+    const l = await novoLocal();
+    const c = await novoContrato(l, "2026-11-01", "2027-10-31", {
+      indice: "PERCENTUAL_FIXO",
+      percentual: "5.00",
+    });
+    await atualizarContrato(
+      admCtx(),
+      { ...c, valor: "13000.50", indice: "IPCA", percentual: "5.00" },
+      deps,
+      AGORA,
+    );
+    expect(await financeiro(c.id)).toEqual({ valor: "13000.50", indice: "IPCA", percentual: null });
+    const y = await obterContrato(admCtx(), c.id, deps);
+    await cancelarContrato(
+      admCtx(),
+      { id: c.id, rowVersion: y?.rowVersion ?? 1, data: "2026-11-10", motivo: "Teste" },
+      deps,
+    );
+    const z = await obterContrato(admCtx(), c.id, deps);
+    await expect(
+      atualizarContrato(
+        admCtx(),
+        { ...c, rowVersion: z?.rowVersion ?? 1, valor: "1.00", indice: "SEM_REAJUSTE" },
+        deps,
+        AGORA,
+      ),
+    ).rejects.toThrow(/cancelado não pode ser alterado/);
+    expect((await financeiro(c.id))?.valor).toBe("13000.50");
+  });
+
+  it("CA-15.2 / RN-197: renovação vem com valor, índice e % do anterior; o novo grava o que o ADM mudou", async () => {
+    const l = await novoLocal();
+    const a = await novoContrato(l, "2026-01-01", "2026-12-31", {
+      indice: "PERCENTUAL_FIXO",
+      percentual: "5.00",
+    });
+    const s = await sugestaoDeRenovacao(admCtx(), a.id, deps);
+    expect(s?.financeiro).toEqual({
+      valor: "12000.00",
+      indice: "PERCENTUAL_FIXO",
+      percentual: "5.00",
+    });
+    const n = await novoContrato(l, "2027-01-01", "2027-12-31", {
+      anteriorId: a.id,
+      valor: "12600.00",
+      indice: "IPCA",
+      percentual: null,
+    });
+    expect(await financeiro(n.id)).toEqual({ valor: "12600.00", indice: "IPCA", percentual: null });
+    expect(await financeiro(a.id)).toEqual({
+      valor: "12000.00",
+      indice: "PERCENTUAL_FIXO",
+      percentual: "5.00",
+    });
+  });
+
+  it("CA-07.7 / RN-196: CLIENTE dono lê o contrato e a sugestão sem valor, índice e %", async () => {
+    const c = await obterContrato(clientCtx("A"), SEED.contractAId, deps);
+    expect(c?.id).toBe(SEED.contractAId);
+    expect(c?.financeiro).toBeNull();
+    expect(JSON.stringify(c)).not.toMatch(/98765|PERCENTUAL_FIXO/);
+    expect(
+      (await sugestaoDeRenovacao(clientCtx("A"), SEED.contractAId, deps))?.financeiro ?? null,
+    ).toBeNull();
   });
 });
 

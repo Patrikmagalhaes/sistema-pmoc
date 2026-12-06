@@ -164,7 +164,14 @@ async function cenario(tipos: {
   );
   const { id: contratoId } = await criarContrato(
     admCtx(),
-    { localId, inicio: "2026-11-01", fim: "2027-10-31", art: "ART-1" },
+    {
+      localId,
+      inicio: "2026-11-01",
+      fim: "2027-10-31",
+      art: "ART-1",
+      valor: "12000.00",
+      indice: "IPCA",
+    },
     deps,
     AGORA,
   );

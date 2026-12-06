@@ -133,7 +133,12 @@ async function novoContrato(
   anteriorId?: string,
 ) {
   return (
-    await criarContrato(admCtx(), { localId, inicio, fim, art: "ART-1", anteriorId }, deps, AGORA)
+    await criarContrato(
+      admCtx(),
+      { localId, inicio, fim, art: "ART-1", valor: "12000.00", indice: "IPCA", anteriorId },
+      deps,
+      AGORA,
+    )
   ).id;
 }
 
