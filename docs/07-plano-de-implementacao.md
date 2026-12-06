@@ -205,6 +205,6 @@ Pedida pelo usuário em 06/12/2026, depois da Etapa 10 e **antes do deploy de pr
 | Entrada da IA sem o bloco `local` (nome, cidade, UF); versão do prompt `relatorio-v2`; testes de que nada do cliente ou do local vai no prompt | RN-172; RF-24.1; 06 LG-05 |
 | Política de privacidade (TL-008): Anthropic como operadora e transferência internacional dos dados da visita | 06 §2.8, LG-42, LG-50 |
 | Teste real com a API: 2 ou 3 gerações, **só com autorização do usuário** (custo < US$ 0,10) | Preferência do usuário (sem gasto com IA sem pedir) |
-| Do lado do usuário: conta e MFA na Anthropic (SEG-73), teto de US$ 20/mês com alerta em 75% (FIN-12), chave só em `.env.local` e nas variáveis de ambiente do provedor de hospedagem, ainda a decidir (05 §3.13); conferir o DPA (LG-40) | 06 FIN-12, SEG-73, LG-40 |
+| Do lado do usuário: conta e MFA na Anthropic (SEG-73), teto de US$ 20/mês com alerta em 75% (FIN-12), chave só no `.env` local e nas variáveis de ambiente do provedor de hospedagem, ainda a decidir (05 §3.13); conferir o DPA (LG-40) | 06 FIN-12, SEG-73, LG-40 |
 
 **Pronto quando:** CA-24.1 e CA-24.2 passam com a IA simulada; o teste real autorizado gera texto com `ai_model = claude-sonnet-5-5` e `ai_prompt_version = relatorio-v2`; com a chave ausente, o texto manual continua funcionando (RNF-10.4).

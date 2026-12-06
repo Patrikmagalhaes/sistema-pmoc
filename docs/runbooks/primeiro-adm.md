@@ -19,7 +19,7 @@
 
 1. As migrações estão aplicadas (`pnpm db:migrate`).
 2. As variáveis `DATABASE_URL` (papel `app_rw`), `BETTER_AUTH_SECRET` e `APP_URL` vêm do ambiente ou
-   do arquivo `.env.local`.
+   do arquivo `.env`.
 3. **O envio de e-mail funciona.**
    - Em desenvolvimento, o e-mail é gravado em `tmp/emails` (ou em `EMAIL_DEV_DIR`).
    - Em produção, o envio real (Resend) ainda não está configurado. Até lá, o comando falha com

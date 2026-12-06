@@ -245,7 +245,7 @@ Regras:
 
 | ID | Regra | Fase |
 |---|---|---|
-| SEG-70 | Nenhum segredo no repositório. `.env*` no `.gitignore`, exceto `.env.example` sem valores. Ativar **secret scanning** e **push protection** do GitHub no repositório. | MVP |
+| SEG-70 | Nenhum segredo no repositório. `.env*` no `.gitignore`, sem exceção: as variáveis ficam no `.env` local (fora do git) e são descritas em `src/server/env.ts`. Ativar **secret scanning** e **push protection** do GitHub no repositório. | MVP |
 | SEG-71 | Só variáveis com prefixo `NEXT_PUBLIC_` chegam ao navegador; elas **só** podem conter valores públicos (DSN do Sentry, URL do projeto Supabase). Teste no CI que falha se uma variável sem esse prefixo aparecer no bundle do cliente [A VALIDAR: ferramenta]. | MVP |
 | SEG-72 | Preview **nunca** recebe credenciais de produção. Variáveis separadas por ambiente na Vercel. | MVP |
 | SEG-73 | **MFA ligado em todas as contas** de provedor: GitHub, Vercel, Supabase, Cloudflare, Anthropic, Resend, Sentry, Better Stack, registro do domínio, gerenciador de senhas e e-mail da empresa. | MVP |

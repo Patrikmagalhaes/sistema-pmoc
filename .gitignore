@@ -3,7 +3,6 @@ node_modules
 .next-e2e
 .env
 .env.*
-!.env.example
 *.tsbuildinfo
 next-env.d.ts
 test-results
@@ -15,3 +14,6 @@ tmp/
 # Service worker gerado por `serwist build` (serwist.config.js)
 public/sw.js
 public/sw.js.map
+
+
+.env.local

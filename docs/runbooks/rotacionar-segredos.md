@@ -2,7 +2,7 @@
 
 **Quando usar:** rotação anual (06 §1.6) e vazamento ou suspeita (INC-05).
 **Quem executa:** o operador.
-**Fontes:** 06 §1.6 (SEG-70 a SEG-76), INC-05; `.env.example` (lista de variáveis).
+**Fontes:** 06 §1.6 (SEG-70 a SEG-76), INC-05; `.env` local e `src/server/env.ts` (lista de variáveis).
 
 Regra geral: preview **nunca** recebe credencial de produção (SEG-72). Depois de trocar uma variável
 na Vercel, faça **Redeploy** de produção e o teste de fumaça de [deploy-e-rollback.md](deploy-e-rollback.md).

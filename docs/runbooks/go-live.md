@@ -53,7 +53,7 @@ garante (teste ou implementação). Coluna "Falta": o que só o operador ou o us
 `SUPABASE_URL` · `SUPABASE_SERVICE_KEY` · `SUPABASE_STORAGE_BUCKET` · `RESEND_API_KEY` ·
 `EMAIL_REMETENTE` · `PRIVACIDADE_EMAIL` · `ANTHROPIC_API_KEY` · `SENTRY_DSN` ·
 `NEXT_PUBLIC_SENTRY_DSN` · `SENTRY_ORG` · `SENTRY_PROJECT` · `SENTRY_AUTH_TOKEN` ·
-`HEARTBEAT_J01_URL`. Descrição de cada uma em `.env.example`. Nunca `IA_RELATORIO=demonstracao` nem
+`HEARTBEAT_J01_URL`. Descrição de cada uma no `.env` local e em `src/server/env.ts`. Nunca `IA_RELATORIO=demonstracao` nem
 `CSP_MODO=relatorio` em produção.
 
 Antes do primeiro acesso real: Resend com o domínio verificado (SPF e DKIM) e Storage com limite de
