@@ -4,7 +4,7 @@
  * advogado] e a página mostra o aviso. Mudar o texto = mudar este arquivo e a versão.
  */
 
-export const VERSAO_TEXTOS_LEGAIS = "Rascunho de 02/12/2026";
+export const VERSAO_TEXTOS_LEGAIS = "Rascunho de 06/12/2026";
 
 export const AVISO_RASCUNHO =
   "Rascunho em revisão: este texto ainda não foi revisado juridicamente e pode mudar.";
@@ -51,7 +51,7 @@ export const POLITICA_DE_PRIVACIDADE: SecaoLegal[] = [
     itens: [
       "Supabase (banco de dados e arquivos), em São Paulo.",
       "Vercel (hospedagem do sistema), com funções em São Paulo; registros técnicos podem ser processados nos EUA.",
-      "Anthropic (geração do texto do relatório da visita por inteligência artificial), fora do Brasil; recebe só dados da visita, sem e-mail, telefone ou IP de pessoas.",
+      "Anthropic (geração do texto do relatório da visita por inteligência artificial, modelo Claude), que processa os dados fora do Brasil: há transferência internacional. Recebe só os registros técnicos da visita (equipamentos, atividades, resultados, medições, observações e legendas das fotos); não recebe dados do cliente nem do local (nome, CNPJ, endereço, cidade) nem nome, e-mail, telefone ou IP de pessoas. E-mails e telefones digitados nas observações são removidos antes do envio.",
       "Resend (envio dos e-mails de senha e de segurança), nos EUA.",
       "Sentry (registro de erros do sistema), com o identificador do usuário e sem outros dados pessoais.",
       "Better Stack (monitoramento de disponibilidade), sem dados pessoais.",

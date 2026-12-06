@@ -8,10 +8,13 @@ import { z } from "zod";
  * Versão do prompt, gravada em `ai_prompt_version` (RN-128, RNF-10.3). Mudou o texto de `PROMPT` ou o
  * esquema da saída: nova versão.
  */
-export const VERSAO_DO_PROMPT = "relatorio-v1";
+export const VERSAO_DO_PROMPT = "relatorio-v2"; // v2: entrada sem o bloco `local` (DEC-44; RN-172)
 
-/** 05 §3.12: modelo [A VALIDAR: comparar com `claude-sonnet-5-5` em 20 visitas reais, ARQ-11]. */
-export const MODELO = "claude-opus-5-5";
+/**
+ * 05 §3.12: Claude Sonnet 5.5, decidido pelo usuário em 06/12/2026 (DEC-44; fecha ARQ-11). Aceita o
+ * modelo de reserva do servidor (`fallbacks: "default"`), que o gerador mantém.
+ */
+export const MODELO = "claude-sonnet-5-5";
 
 /**
  * Esforço do raciocínio [A VALIDAR]: o texto é um resumo de dados já estruturados; `low` mantém o
@@ -25,7 +28,7 @@ export const MAX_TOKENS = 8000;
 /** RNF-10.5 / E-12.1: tempo máximo da geração [A VALIDAR]; a função tem até 300 s (05 §3.12). */
 export const TEMPO_MAXIMO_MS = 90_000;
 
-/** 06 SEG-65 / AF-18: 3 gerações por versão do relatório e 30 por dia por usuário [A VALIDAR]. */
+/** 06 SEG-65 / AF-18: 3 gerações por versão do relatório e 30 por dia por usuário (aceitos, DEC-44). */
 export const LIMITE_POR_VERSAO = 3;
 export const LIMITE_POR_DIA = { janelaMs: 24 * 60 * 60 * 1000, max: 30 } as const;
 /** Prefixo da chave em `rate_limit_counter` (03 §2.11). */
