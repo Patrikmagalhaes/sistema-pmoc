@@ -7,6 +7,22 @@
 Cada instalação tem **o próprio** projeto Supabase e **os próprios** segredos. Guarde tudo num
 gerenciador de senhas; nada vai para o git, para o chat ou para e-mail.
 
+## Onde paramos no teste (07/12/2026)
+
+**Feito:** passos 1 a 5 (projeto Supabase em São Paulo, bucket, banco migrado, registros do Resend no
+DNS, chave do Resend). No Dokploy: projeto `pmoc-teste` e aplicação `sistema-pmoc` criados.
+
+**Falta, nesta ordem:**
+
+1. Conferir se o `A` do `@` é o IP da VPS (em 07/12 apontava para `189.12.107.224`; o IP certo é o do
+   endereço usado para abrir o painel).
+2. Painel com HTTPS (início do passo 6).
+3. Ligar o GitHub, escolher `main` e `Dockerfile`; variáveis; domínio; **Deploy** (passo 6). A imagem
+   nunca foi construída: o primeiro deploy é o primeiro teste dela.
+4. Passos 7 e 8.
+5. Conferir "Verified" no Resend antes do passo 8; depois, atualizar o Ubuntu e reiniciar a VPS
+   (havia reinício pendente) e apagar o app `Hello World` do Dokploy.
+
 ## 1. DNS
 
 No painel do domínio, registro `A`, nome `@`, valor = IP da VPS. Apague outro `A` ou `AAAA` do `@`.
@@ -58,10 +74,22 @@ Adicione o domínio, crie no DNS os registros que o Resend mostrar, espere "Veri
 
 ## 6. Dokploy
 
+**Antes de tudo, painel com HTTPS** (para os segredos não trafegarem abertos): no DNS, registro `A`
+`painel` → IP da VPS; no Dokploy, **Web Server** → domínio `painel.thermoteste.tech`, HTTPS ligado,
+Let's Encrypt. Passe a usar só `https://painel.thermoteste.tech`. Se a conta do GitHub ainda não estiver
+ligada, o menu é **Git** (em Settings).
+
 1. **Create Project → Create Service → Application**.
 2. **Provider:** GitHub, repositório `sistema-pmoc`, branch de produção (`main`).
 3. **Build Type:** `Dockerfile`, caminho `./Dockerfile`.
-4. **Environment** (valores reais no lugar dos exemplos):
+4. **Environment:** o script abaixo pergunta um valor por vez e copia tudo pronto para colar (o domínio
+   está fixo nele; troque na VPS do cliente):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\gerar-env.ps1
+   ```
+
+   O resultado tem este formato:
 
 ```
 DATABASE_URL=postgresql://app_rw.REF:APP_RW_PASSWORD@HOST:6543/postgres?sslmode=require
