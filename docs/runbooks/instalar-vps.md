@@ -32,7 +32,13 @@ node -e "const c=require('crypto');for(const n of ['PMOC_OWNER_PASSWORD','APP_RW
 
 ## 4. Criar o banco
 
-No computador, na `main`, em PowerShell. Troque `REF`, `HOST`, `SENHA_DO_BANCO` e as três senhas.
+Jeito mais simples (pergunta um valor por vez):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\criar-banco.ps1
+```
+
+Alternativa manual: no computador, na `main`, em PowerShell. Troque `REF`, `HOST`, `SENHA_DO_BANCO` e as três senhas.
 **As cinco linhas são obrigatórias:** sem uma das senhas, o papel fica sem senha.
 
 ```powershell
