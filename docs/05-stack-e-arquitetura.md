@@ -919,6 +919,7 @@ Para não ficar preso: **não usar** Supabase Auth, Realtime, Edge Functions nem
 
 ### ADR-02 – Vercel Pro (gru1) + Supabase Pro (sa-east-1)
 - **Situação em 06/12/2026: suspenso.** O usuário disse que **não vai usar a Vercel** e ainda vai decidir o provedor; o deploy fica para depois da Etapa 11 (doc 07). Até a nova decisão, este ADR, a §8 e o que cita Vercel nos docs 05 e 06 (Vercel Cron, `maxDuration`, WAF, Skew Protection, custos) são o desenho antigo, não ordem de implementação. Supabase não foi descartado. Novo ADR quando o provedor for escolhido.
+- **Decisão de 07/12/2026 (teste em produção, dados fictícios):** aplicação numa VPS Hostinger (Campinas; Ubuntu 24.04; 1 vCPU, 4 GB) com Dokploy, a partir do `Dockerfile`; Postgres e Storage no Supabase em São Paulo; J-01 e J-07 por tarefas agendadas do Dokploy (`scripts/cron.mjs`). Passo a passo em `docs/runbooks/instalar-vps.md`. A hospedagem do cliente real será outra VPS.
 - **Contexto:** operação por uma pessoa, orçamento de R$ 300 a 500/mês, preferência por dados no Brasil (ARQ-Q4).
 - **Decisão:** funções na Vercel em São Paulo; Postgres e Storage no Supabase em São Paulo; backup externo em Cloudflare R2.
 - **Consequências:** ≈ R$ 339/mês no ano 1. Funções com limite de 800 s e corpo de 4,5 MB (PDF síncrono dentro desse limite, conferido no S-01, AF-11; upload direto ao Storage). Backup do Supabase não cobre arquivos (exige J-08). Sem PITR. Hobby da Vercel não pode ser usado (proíbe uso comercial).
