@@ -368,7 +368,7 @@ describe("RN-009: emissão numa transação", () => {
     });
     expect(v?.verification_code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(v?.snapshot.tipos).toHaveLength(2);
-    expect(v?.snapshot.textos.anexo1.versao).toBe("rascunho-1");
+    expect(v?.snapshot.textos.anexo1.versao).toBe("oficial-1");
 
     // PDF: arquivo novo do cliente, hash conferido, assinado pelo RT e com o código no rodapé.
     expect((await rastro(c.pmocId)).pdfs).toBe(pdfsAntes + 1);

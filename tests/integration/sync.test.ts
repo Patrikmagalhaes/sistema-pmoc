@@ -179,7 +179,7 @@ describe("bootstrap e pull (05 §6.4, §6.7)", () => {
       exigeFoto: false,
     });
     expect(v?.equipamentos[0]?.id).toBe(c.equipamentoId);
-    expect(a.termo?.versao).toBe(1);
+    expect(a.termo?.versao).toBe(2);
     const [d] = await amb.owner`SELECT user_id, label, app_version, last_sync_at FROM device
       WHERE id = ${aparelho}`;
     expect(d).toMatchObject({ user_id: t1, label: "Safari em iOS", app_version: "0.1.0" });

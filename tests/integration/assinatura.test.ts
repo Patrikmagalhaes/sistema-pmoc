@@ -84,7 +84,7 @@ const assinarPmoc = (userId: string, p: PmocEmitido, extra: Record<string, unkno
       tipo: "PMOC",
       versaoId: p.versaoId,
       sha256: p.sha,
-      versaoDoAceite: "1",
+      versaoDoAceite: "2",
       aceite: true,
       ...extra,
     },
@@ -132,7 +132,7 @@ describe("RF-14: assinatura do PMOC pelo cliente (FL-17)", () => {
     const e = await falha(
       assinarDocumento(
         ctxCliente(maria, p.clienteId),
-        { tipo: "PMOC", versaoId: p.versaoId, sha256: p.sha, versaoDoAceite: "1", aceite: true },
+        { tipo: "PMOC", versaoId: p.versaoId, sha256: p.sha, versaoDoAceite: "2", aceite: true },
         UA,
         deps(async () => {
           throw new Error("falha simulada no PDF");
@@ -155,7 +155,7 @@ describe("RF-14: assinatura do PMOC pelo cliente (FL-17)", () => {
     const [a] =
       await amb.owner`SELECT * FROM document_signature WHERE pmoc_version_id = ${p.versaoId}`;
     const [texto] = await amb.owner`SELECT body FROM standard_text
-      WHERE code = 'ACEITE_ASSINATURA' AND version = 1`;
+      WHERE code = 'ACEITE_ASSINATURA' AND version = 2`;
     expect(a).toMatchObject({
       document_type: "PMOC_VERSAO",
       signer_user_id: maria,
@@ -167,7 +167,7 @@ describe("RF-14: assinatura do PMOC pelo cliente (FL-17)", () => {
       user_agent: UA.userAgent,
       document_sha256: p.sha,
       acceptance_text: texto?.body,
-      acceptance_text_version: "1",
+      acceptance_text_version: "2",
     });
     expect(new Date(a?.signed_at).toISOString()).toBe(r.assinadoEm);
 
@@ -216,7 +216,7 @@ describe("RN-122 / RN-133 / RN-162: quem pode assinar", () => {
     tipo: "PMOC",
     versaoId: p.versaoId,
     sha256: p.sha,
-    versaoDoAceite: "1",
+    versaoDoAceite: "2",
     aceite: true,
   });
 
@@ -309,7 +309,7 @@ describe("RF-26: assinatura do relatório pelo cliente", () => {
     const cliente = await amb.usuario("CLIENTE", r.clienteId);
     const res = await assinarDocumento(
       ctxCliente(cliente, r.clienteId),
-      { tipo: "RELATORIO", versaoId: r.versaoId, sha256: r.sha, versaoDoAceite: "1", aceite: true },
+      { tipo: "RELATORIO", versaoId: r.versaoId, sha256: r.sha, versaoDoAceite: "2", aceite: true },
       UA,
       deps(),
     );
@@ -364,7 +364,7 @@ describe("RF-26: assinatura do relatório pelo cliente", () => {
           tipo: "RELATORIO",
           versaoId: r.versaoId,
           sha256: r.sha,
-          versaoDoAceite: "1",
+          versaoDoAceite: "2",
           aceite: true,
         },
         UA,

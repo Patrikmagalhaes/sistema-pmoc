@@ -703,12 +703,12 @@ describe("verificar a emissão (FL-08 passo 7; TL-121; RN-007, RN-008, RN-017)",
     });
   });
 
-  it("AF-16: a migração deixa a versão 1 de RECOMENDACOES_PMOC (texto provisório)", async () => {
-    const r =
-      await owner`SELECT version, body FROM standard_text WHERE code = 'RECOMENDACOES_PMOC'`;
-    expect(r).toHaveLength(1);
-    expect(r[0]?.version).toBe(1);
-    expect(r[0]?.body).toMatch(/^\[A VALIDAR/);
+  it("AF-16: RECOMENDACOES_PMOC vigente é a versão 2, definitiva (P2), com a 1 preservada", async () => {
+    const r = await owner`SELECT version, body FROM standard_text
+      WHERE code = 'RECOMENDACOES_PMOC' ORDER BY version`;
+    expect(r.map((t) => t.version)).toEqual([1, 2]);
+    expect(r[1]?.body).not.toMatch(/A VALIDAR/);
+    expect(r[1]?.body.split(/\n\s*\n/)).toHaveLength(6);
   });
 });
 

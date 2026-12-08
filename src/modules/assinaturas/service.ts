@@ -91,7 +91,7 @@ const dataBr = (iso: string | null) => {
   return `${d}/${m}/${a}`;
 };
 
-/** Texto do aceite vigente, para o TL-307 (RN-123; P5 [A VALIDAR]). */
+/** Texto do aceite vigente, para o TL-307 (RN-123; P5). */
 export async function aceiteParaAssinar(
   ctx: RequestContext,
   deps: AssinaturasDeps,

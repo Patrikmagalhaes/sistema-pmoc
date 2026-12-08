@@ -181,7 +181,7 @@ describe("downloads (RN-171; /api/arquivos/:id)", () => {
   it("CA-27.2: depois de assinado, o PDF final é do A e não do B", async () => {
     await assinarDocumento(
       ctxCliente(usuarioB, b.clienteId),
-      { tipo: "RELATORIO", versaoId: b.versaoId, sha256: b.sha, versaoDoAceite: "1", aceite: true },
+      { tipo: "RELATORIO", versaoId: b.versaoId, sha256: b.sha, versaoDoAceite: "2", aceite: true },
       { userAgent: null },
       {
         db: amb.db,

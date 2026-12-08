@@ -147,10 +147,14 @@ describe("0020: motivos novos e texto do comprovante", () => {
     expect(erro).toMatch(/sync_review_item_reason_check/);
   });
 
-  it("TERMO_COMPROVANTE versão 1, provisório (AF-16)", async () => {
-    const [t] = await amb.owner`SELECT version, body FROM standard_text
-      WHERE code = 'TERMO_COMPROVANTE'`;
-    expect(t?.version).toBe(1);
-    expect(t?.body).toMatch(/^\[A VALIDAR – texto provisório\]/);
+  it("textos padrão: a versão vigente (2) é a definitiva, sem aviso de provisório (AF-16)", async () => {
+    const textos = await amb.owner`SELECT DISTINCT ON (code) code, version, body FROM standard_text
+      ORDER BY code, version DESC`;
+    expect(textos.map((t) => [t.code, t.version])).toEqual([
+      ["ACEITE_ASSINATURA", 2],
+      ["RECOMENDACOES_PMOC", 2],
+      ["TERMO_COMPROVANTE", 2],
+    ]);
+    for (const t of textos) expect(t.body).not.toMatch(/A VALIDAR/);
   });
 });

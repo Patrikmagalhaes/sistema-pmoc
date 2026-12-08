@@ -676,10 +676,10 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
 | ID | Pendência | Afeta |
 |---|---|---|
 | P1 | ~~Confirmar que o PMOC **não** é emitido sem ART (DEC-28)~~ Resolvida em 21/10/2026: a ART é exigida ao salvar o contrato (decisão B8) | RF-07, RF-12 |
-| P2 | Texto padrão de recomendações para falha e emergência | RF-12 |
-| P3 | Fidelidade do texto da Portaria 3.523/1998 e correção dos erros C1–C3 | RF-12 |
+| P2 | ~~Texto padrão de recomendações para falha e emergência~~ Resolvida em 08/12/2026: `standard_text` versão 2 | RF-12 |
+| P3 | ~~Fidelidade do texto da Portaria 3.523/1998 e correção dos erros C1–C3~~ Resolvida em 08/12/2026: texto oficial (Saúde Legis) | RF-12 |
 | P4 | ~~Tipo do certificado do RT~~ Resolvida em 21/10/2026: A1 (decisão A7). Validador e perfil PAdES: spike S-02 (AF-19) | RF-13, RNF-09 |
-| P5 | Texto do aceite da assinatura eletrônica simples | RF-14, RF-26, RNF-08 |
+| P5 | ~~Texto do aceite da assinatura eletrônica simples~~ Resolvida em 08/12/2026: `standard_text` versão 2 | RF-14, RF-26, RNF-08 |
 | P6 | Prompt e estrutura do relatório gerado por IA | RF-24, RF-25 |
 | P7 | Periodicidades padrão de tipos novos (o ADM define) | RF-08 |
 
