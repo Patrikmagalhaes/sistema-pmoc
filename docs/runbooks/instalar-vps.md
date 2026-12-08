@@ -7,21 +7,20 @@
 Cada instalação tem **o próprio** projeto Supabase e **os próprios** segredos. Guarde tudo num
 gerenciador de senhas; nada vai para o git, para o chat ou para e-mail.
 
-## Onde paramos no teste (07/12/2026)
+## Onde paramos no teste (08/12/2026)
 
-**Feito:** passos 1 a 5 (projeto Supabase em São Paulo, bucket, banco migrado, registros do Resend no
-DNS, chave do Resend). No Dokploy: projeto `pmoc-teste` e aplicação `sistema-pmoc` criados.
+**Feito:** passos 1 a 6. O sistema está no ar em `https://thermoteste.tech` (`/api/health`,
+`/api/health/ready` e `/login` com 200) e o painel em `https://painel.thermoteste.tech`. A VPS ganhou
+4 GB de swap.
 
 **Falta, nesta ordem:**
 
-1. Conferir se o `A` do `@` é o IP da VPS (em 07/12 apontava para `189.12.107.224`; o IP certo é o do
-   endereço usado para abrir o painel).
-2. Painel com HTTPS (início do passo 6).
-3. Ligar o GitHub, escolher `main` e `Dockerfile`; variáveis; domínio; **Deploy** (passo 6). A imagem
-   nunca foi construída: o primeiro deploy é o primeiro teste dela.
-4. Passos 7 e 8.
-5. Conferir "Verified" no Resend antes do passo 8; depois, atualizar o Ubuntu e reiniciar a VPS
-   (havia reinício pendente) e apagar o app `Hello World` do Dokploy.
+1. Passo 7. Em 08/12, `/api/health/ready` ainda respondia `degraded: true`, ou seja, a rotina diária não
+   tinha rodado. Depois que ela rodar, o campo passa a `false`.
+2. Conferir "Verified" no Resend e fazer o passo 8.
+3. Atualizar o Ubuntu e reiniciar a VPS (há reinício pendente). **Não** rode `do-release-upgrade`.
+4. Apagar o app `Hello World` do Dokploy.
+5. Trocar a senha do painel do Dokploy (chegou a ser digitada em `http`) e ligar o 2FA, se ainda não fez.
 
 ## 1. DNS
 
@@ -107,9 +106,17 @@ ANTHROPIC_API_KEY=
 ```
 
    `uselibpqcompat=true` vai **só** na `DATABASE_DIRECT_URL`. Sem chave da Anthropic, deixe vazia.
-5. **Domains:** host `thermoteste.tech`, porta `3000`, HTTPS ligado, certificado Let's Encrypt.
-6. **Deploy**. Acompanhe o log; o primeiro build é demorado.
-7. Confira `https://thermoteste.tech/api/health` e `/api/health/ready` (200) e a tela `/login`.
+5. **Domains:** host `thermoteste.tech`, porta `3000`, HTTPS ligado, certificado Let's Encrypt. A chave
+   do HTTPS vem desligada; sem ela o site só responde em `http`.
+6. Em VPS de 4 GB, crie o swap antes (terminal da VPS, uma vez só). No teste, o primeiro deploy sem swap
+   ficou **Cancelled** sem mensagem de erro (causa não confirmada); com swap, terminou em cerca de 2 min.
+
+   ```bash
+   fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; free -h
+   ```
+
+7. **Deploy** e acompanhe o log.
+8. Confira `https://thermoteste.tech/api/health` e `/api/health/ready` (200) e a tela `/login`.
 
 ## 7. Tarefas agendadas
 
