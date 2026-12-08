@@ -580,7 +580,7 @@ Passos:
 Passos:
 1. Usuário: abre o documento pela notificação, pelo destaque de TL-300 ou pela lista.
 2. Sistema: mostra o PDF da versão atual dentro da página (visualizador) e o botão "Assinar".
-3. Usuário: clica "Assinar" → TL-307 com o texto do aceite (P5 [A VALIDAR]) e caixa "Li e concordo".
+3. Usuário: clica "Assinar" → TL-307 com o texto do aceite (P5) e caixa "Li e concordo".
 4. Usuário: marca e clica "Confirmar assinatura".
 5. Sistema: confere RN-122 e que o `document_sha256` enviado pela tela é o `pdf_sha256` da versão atual; grava `document_signature` com evidências (RN-125); gera o PDF final com bloco de evidências; versão → `ASSINADO_CLIENTE` (PMOC) / `ASSINADO_CLIENTE` (relatório); `pmoc.status = 'ASSINADO_CLIENTE'` quando for PMOC.
 6. Sistema: notifica ADMs e técnico executor quando for relatório (RN-105).
@@ -1306,7 +1306,7 @@ Estados padrão "vazio" não se aplica (diálogo sempre tem conteúdo).
 **Implementação (Etapa 4, parte 3 – retrato e regras do PDF, sem tela):**
 - **Retrato (`pmoc_version.snapshot`, versão 1):** empresa, RT, cliente, local, contrato (TH/revisão, ART), calendário 1..N e, por tipo presente (com equipamento `ATIVO`, por nome), as atividades não removidas na ordem da RN-051 com os meses previstos (RN-023) e os equipamentos `ATIVO` por TAG. Tipo presente sem atividade entra com a lista vazia (a seção 5 ainda o lista).
 - **Regras de apresentação:** RN-010 (TH-revisão; revisão sem TH não é impressa), RN-011 (capa), RN-050 (quantidade por extenso no masculino, plural do tipo, "tipo {grupo}" sem repetir "Tipo", TAGs), RN-052 (capacidade pt-BR + unidade), RN-150 (rótulos da ficha), DEC-22/CA-12.3 (ficha em blocos de 12 meses). Datas `dd/mm/aaaa` e máscaras da RNF-07.
-- **Textos no retrato:** recomendações (`standard_text` `RECOMENDACOES_PMOC`) e Anexo 1 (rascunho da Portaria, `src/modules/pmoc/domain/textos.ts`, P3), com a versão de cada um, para o PDF regerado sair igual (INT-22).
+- **Textos no retrato:** recomendações (`standard_text` `RECOMENDACOES_PMOC`) e Anexo 1 (texto oficial da Portaria, `src/modules/pmoc/domain/textos.ts`, P3), com a versão de cada um, para o PDF regerado sair igual (INT-22).
 - **CA-12.2 `[A VALIDAR]`:** campo opcional vazio tem o **rótulo omitido** (constante única `CAMPO_VAZIO_NO_PDF` em `src/modules/pmoc/domain/documento.ts`; `"EM_BRANCO"` imprime o rótulo sem valor). Gênero da quantidade por extenso e a descrição de "Pendente" na legenda também ficam `[A VALIDAR]`.
 
 **Implementação (Etapa 4, parte 4 – PDF do PMOC, sem tela):** `src/server/pdf/pmoc` desenha o retrato na ordem da RF-12.2 (sem qualidade do ar, RN-013):
@@ -1777,7 +1777,7 @@ Somente leitura (RF-32.5). Filtro por tipo.
 |---|---|---|---|---|
 | Identificação do documento | somente leitura: tipo, local, versão | — | — | `document_signature.document_type`, versão |
 | Assinante | somente leitura: nome e e-mail do usuário logado | — | — | `signer_name`, `signer_email` |
-| Texto do aceite | somente leitura (P5 [A VALIDAR]) | — | versão do texto gravada | `acceptance_text`, `acceptance_text_version` |
+| Texto do aceite | somente leitura (P5) | — | versão do texto gravada | `acceptance_text`, `acceptance_text_version` |
 | "Li o documento e concordo" | caixa de seleção | sim | E-17.5 | — |
 
 Evidências gravadas pelo servidor, sem campo na tela: data/hora com fuso, IP, user-agent [A VALIDAR], hash do PDF (RN-125).
@@ -2217,7 +2217,7 @@ Cada item já está aplicado acima com o **padrão adotado**. Responda com o ID 
 | Origem | Tema | Padrão aplicado nas telas | Se mudar |
 |---|---|---|---|
 | P4 (PRD) | Certificado A1 ou A3 (resolvida em 21/10/2026: A1, decisão A7) | Emissão automática (TL-121). | Se mudar para A3: TL-120 ganha "Baixar para assinar" e "Enviar PDF assinado"; TL-121 sem `PROCESSANDO` de assinatura. |
-| P5 (PRD) | Texto do aceite | Texto provisório em TL-307. | Só troca o texto e a versão. |
+| P5 (PRD) | Texto do aceite | Texto definitivo em TL-307 (08/12/2026). | Só troca o texto e a versão. |
 | P6 (PRD) | Prompt e estrutura do relatório | Editor de texto livre em TL-205/TL-133. | Estrutura em seções fixas pode virar campos separados no editor. |
 | Q1 (PRD) | Assinatura presencial no celular do técnico | O relatório não é assinado no local (RN-135); o **comprovante de visita** é (decisão A3, RN-189). | Tela desenhada: TL-206 (§4.5, AF-09); dados em `visit_receipt` (AF-10). |
 | Q2 (PRD) | Usuário do cliente restrito a locais | Seletor mostra todos os locais. | TL-107 ganha lista de locais permitidos; seletor de TL-3xx filtra por ela. |

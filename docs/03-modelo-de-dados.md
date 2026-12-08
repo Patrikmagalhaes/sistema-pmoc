@@ -586,7 +586,7 @@ Blocos: `[I]` (RN-125, RNF-08).
 | `ip_address` | `inet` | sim | IP do assinante (DEC-24). |
 | `user_agent` | `text` | não | [A VALIDAR] (RNF-08). |
 | `document_sha256` | `char(64)` | sim | Hash do PDF exibido e aceito. Deve ser igual ao `pdf_sha256` da versão (trigger). |
-| `acceptance_text` | `text` | sim | Texto do aceite exibido (P5 [A VALIDAR]). |
+| `acceptance_text` | `text` | sim | Texto do aceite exibido (P5). |
 | `acceptance_text_version` | `text` | sim | Versão do texto do aceite. |
 
 Restrições: `CHECK ((document_type = 'PMOC_VERSAO') = (pmoc_version_id IS NOT NULL))`, `CHECK ((document_type = 'RELATORIO_VERSAO') = (visit_report_version_id IS NOT NULL))`, `UNIQUE (pmoc_version_id) WHERE pmoc_version_id IS NOT NULL`, `UNIQUE (visit_report_version_id) WHERE visit_report_version_id IS NOT NULL` (uma assinatura basta, RN-124). ADM nunca assina (RN-133): trigger exige `app_user.role = 'CLIENTE'`.
@@ -719,7 +719,7 @@ Blocos: `[I]`. Nova versão = nova linha; a versão vigente de um código é a d
 | `version` | `integer` | sim | `UNIQUE (code, version)`. Começa em 1. |
 | `body` | `text` | sim | Texto completo exibido ou impresso. |
 
-`document_signature.acceptance_text_version` grava a `version` do código `ACEITE_ASSINATURA` como texto. O conteúdo dos textos continua [A VALIDAR] (PRD P2 e P5); o sistema só guarda e versiona. Sem tela no MVP: cada versão nova entra por migração de dados (AF-16).
+`document_signature.acceptance_text_version` grava a `version` do código `ACEITE_ASSINATURA` como texto. Os textos definitivos (PRD P2 e P5, e o termo do comprovante) são a versão 2, de 08/12/2026; a versão 1, provisória, fica na tabela. Sem tela no MVP: cada versão nova entra por migração de dados (AF-16).
 
 #### `data_subject_request` – pedido de titular (LGPD) (AF-16)
 Blocos: `[P]`. Registro simples dos pedidos recebidos pelo canal de contato (decisão R2 2.10 a; 06 §2.5).

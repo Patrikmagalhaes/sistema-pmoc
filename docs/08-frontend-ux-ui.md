@@ -1092,7 +1092,7 @@ Ajuda (`text-small`) só quando o doc 04 traz regra não óbvia. Campos obrigat�
 | **TL-134 Resolver pendências** (diálogo 800 px) | `Dialog` | Lista das ocorrências selecionadas com OK/NOK/dispensar/cancelar por linha (controles do doc 04) · observação (obrigatória em NOK, CA-30.1) | **Salvar** / Cancelar | Mobile: tela cheia |
 | **TL-300 Início do cliente** | T-DASH | `Alert`s "Aguardando sua assinatura" (PMOC/relatório, com botão **Assinar**) · próximas visitas (`ListCard`) · atalhos | **Assinar** (primeiro documento pendente) | Seletor de local na topbar |
 | **TL-303 PMOC / TL-305 Relatório (cliente)** | T-REPORT | Cabeçalho + estado · visualizador do PDF (iframe no desktop; no celular, botão **Baixar PDF** + visualização embutida quando suportada) · dados da emissão · `ActionBar` | **Assinar** (só se aguardando e usuário ativo) / Baixar PDF | Sem botão de editar. TL-303: Baixar ficha atualizada |
-| **TL-307 Assinar documento** (diálogo 640 px) | `Dialog` | Texto do aceite (P5 provisório) · `Checkbox` "Li e concordo" · resumo ("Você está assinando {documento}, versão {n}") | **Confirmar assinatura** (desabilitado até marcar) / Cancelar | Mobile: tela cheia. Erros E-17.1 a E-17.6 em `Alert` no topo do diálogo |
+| **TL-307 Assinar documento** (diálogo 640 px) | `Dialog` | Texto do aceite (P5) · `Checkbox` "Li e concordo" · resumo ("Você está assinando {documento}, versão {n}") | **Confirmar assinatura** (desabilitado até marcar) / Cancelar | Mobile: tela cheia. Erros E-17.1 a E-17.6 em `Alert` no topo do diálogo |
 
 ### 7.4 Demais telas
 

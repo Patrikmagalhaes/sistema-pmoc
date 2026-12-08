@@ -228,7 +228,7 @@ async function assinarComoCliente(visitaId: string, clienteId: string): Promise<
       source: "PORTAL_CLIENTE",
       ipAddress: "203.0.113.5",
     }),
-    { tipo: "RELATORIO", versaoId: v.id, sha256: v.pdf_sha256, versaoDoAceite: "1", aceite: true },
+    { tipo: "RELATORIO", versaoId: v.id, sha256: v.pdf_sha256, versaoDoAceite: "2", aceite: true },
     { userAgent: null },
     { db: amb.db, armazenamento: amb.arquivos.armazenamento, gerarPdfFinal: gerarPdfComEvidencias },
   );

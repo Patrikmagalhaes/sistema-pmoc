@@ -15,7 +15,7 @@ const RECARREGA = new Set(["JA_ASSINADO", "RETIRADO", "DOCUMENTO_ATUALIZADO", "N
 
 /**
  * TL-307 – Assinar documento (diálogo; FL-17 passos 3 a 7; RN-123). Mostra o documento, o assinante e
- * o texto do aceite (P5 [A VALIDAR]); "Confirmar assinatura" só com "Li o documento e concordo"
+ * o texto do aceite (P5); "Confirmar assinatura" só com "Li o documento e concordo"
  * marcado (E-17.5). Evidências (data e hora, IP, user-agent, hash) são gravadas pelo servidor.
  */
 export function AssinarDocumento({
