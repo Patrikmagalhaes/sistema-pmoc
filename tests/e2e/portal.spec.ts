@@ -28,7 +28,7 @@ async function entrar(page: Page) {
 async function assinar(page: Page) {
   await page.getByRole("button", { name: "Assinar" }).click();
   const dialogo = page.getByRole("dialog", { name: "Assinar documento" });
-  await expect(dialogo.getByText(/texto provisório/)).toBeVisible();
+  await expect(dialogo.getByText(/Declaro que li o documento exibido/)).toBeVisible();
   await expect(dialogo.getByText(rita.email)).toBeVisible();
   const confirmar = dialogo.getByRole("button", { name: "Confirmar assinatura" });
   await expect(confirmar).toBeDisabled(); // E-17.5

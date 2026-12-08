@@ -381,5 +381,8 @@ test("FL-11 até o fim: faltantes no TL-204, comprovante sem conexão (TL-206), 
   await expect(page).toHaveURL(/\/tecnico\?aba=finalizadas$/);
   await expect(page.getByText("Torre A")).toBeVisible();
   await page.getByRole("link", { name: "Próximas" }).click();
-  await expect(page.getByText("Nenhuma visita agendada para você.")).toBeVisible();
+  await expect(page).toHaveURL(/\/tecnico\?aba=proximas$/);
+  // Só a visita finalizada some: o emissao.spec agenda outra para este técnico no dia 15 do mês,
+  // que entra na janela de 7 dias do app (05 §6.7) entre os dias 8 e 16.
+  await expect(page.getByRole("link", { name: /Torre A/ })).toHaveCount(0);
 });
