@@ -9,18 +9,15 @@ gerenciador de senhas; nada vai para o git, para o chat ou para e-mail.
 
 ## Onde paramos no teste (08/12/2026)
 
-**Feito:** passos 1 a 6. O sistema está no ar em `https://thermoteste.tech` (`/api/health`,
-`/api/health/ready` e `/login` com 200) e o painel em `https://painel.thermoteste.tech`. A VPS ganhou
-4 GB de swap.
+**Feito:** passos 1 a 8. O sistema está no ar em `https://thermoteste.tech` (`/api/health/ready` com
+`degraded: false`) e o painel em `https://painel.thermoteste.tech`. A VPS ganhou 4 GB de swap. As duas
+tarefas agendadas rodam e o primeiro ADM já entra no sistema.
 
 **Falta, nesta ordem:**
 
-1. Passo 7. Em 08/12, `/api/health/ready` ainda respondia `degraded: true`, ou seja, a rotina diária não
-   tinha rodado. Depois que ela rodar, o campo passa a `false`.
-2. Conferir "Verified" no Resend e fazer o passo 8.
-3. Atualizar o Ubuntu e reiniciar a VPS (há reinício pendente). **Não** rode `do-release-upgrade`.
-4. Apagar o app `Hello World` do Dokploy.
-5. Trocar a senha do painel do Dokploy (chegou a ser digitada em `http`) e ligar o 2FA, se ainda não fez.
+1. Atualizar o Ubuntu e reiniciar a VPS (há reinício pendente). **Não** rode `do-release-upgrade`.
+2. Apagar o app `Hello World` do Dokploy.
+3. Trocar a senha do painel do Dokploy (chegou a ser digitada em `http`) e ligar o 2FA, se ainda não fez.
 
 ## 1. DNS
 
@@ -134,8 +131,11 @@ Rode as duas à mão uma vez: o log mostra `202` (diario) e `200` (fila).
 No terminal do contêiner da aplicação (Dokploy → Docker → terminal):
 
 ```
-node --conditions=react-server --import tsx db/primeiro-adm.ts --nome "Nome Completo" --email pessoa@exemplo.com
+cd /app && node --conditions=react-server --import tsx db/primeiro-adm.ts --nome "Nome Completo" --email pessoa@exemplo.com
 ```
+
+O `cd /app` é necessário: o terminal abre em `/` e, sem ele, o comando falha com
+"Cannot find package 'tsx'".
 
 Depois siga o [primeiro-adm.md](primeiro-adm.md) a partir do passo 2.
 
