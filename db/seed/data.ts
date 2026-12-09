@@ -100,8 +100,9 @@ export async function seedDevelopment(db: Database): Promise<boolean> {
       [S.contractBId, S.siteBId],
     ] as const;
     for (const [id, siteId] of contracts) {
-      await tx.execute(sql`INSERT INTO contract (id, site_id, start_date, end_date, art_number, status, total_value, adjustment_index, adjustment_percent)
-        VALUES (${id}, ${siteId}, '2026-01-01', '2026-12-31', 'ART-SEED', 'VIGENTE', 98765.43, 'PERCENTUAL_FIXO', 4.32)`);
+      await tx.execute(sql`INSERT INTO contract (id, site_id, start_date, end_date, art_number, status, total_value, adjustment_index, adjustment_percent,
+        visit_frequency, visit_months)
+        VALUES (${id}, ${siteId}, '2026-01-01', '2026-12-31', 'ART-SEED', 'VIGENTE', 98765.43, 'PERCENTUAL_FIXO', 4.32, 'MENSAL', '{1,2,3,4,5,6,7,8,9,10,11,12}')`);
     }
     await tx.execute(
       sql`INSERT INTO pmoc (id, contract_id) VALUES (${S.pmocAId}, ${S.contractAId})`,

@@ -35,12 +35,46 @@ export function mesesDoCronograma(inicio: string, meses: number): MesDoContrato[
   }));
 }
 
-/** RN-023 e RN-024: meses `m` (1 ≤ m ≤ N) com `(m − 1) mod k = 0`. Com `k ≥ N`, só o mês 1. */
-export function mesesPrevistos(periodicidade: Periodicidade, meses: number): number[] {
+/**
+ * RN-199 (DEC-45): percorre os meses de visita em ordem com `próximo = 1`; o mês de visita `v` ≥
+ * `próximo` é previsto e `próximo = v + k`. Mês sem visita nunca é previsto. Sem `visitas` (retrato
+ * de versão anterior à DEC-45), vale o contrato mensal, todos os meses, o que dá RN-023 e RN-024
+ * (`(m − 1) mod k = 0`; com `k ≥ N`, só o mês 1).
+ */
+export function mesesPrevistos(
+  periodicidade: Periodicidade,
+  meses: number,
+  visitas?: readonly number[],
+): number[] {
   const k = INTERVALO_MESES[periodicidade];
   const r: number[] = [];
-  for (let m = 1; m <= meses; m += k) r.push(m);
+  let proximo = 1;
+  for (const v of visitas ?? Array.from({ length: meses }, (_, i) => i + 1)) {
+    if (v < proximo || v > meses) continue;
+    r.push(v);
+    proximo = v + k;
+  }
   return r;
+}
+
+/**
+ * RN-200: a atividade fica mais espaçada que a periodicidade por causa das visitas (o 1º mês previsto
+ * passa de `k`, ou dois previstos seguidos distam mais de `k`). Só gera aviso na aba Plano.
+ */
+export function maisFrequenteQueAsVisitas(
+  periodicidade: Periodicidade,
+  previstos: readonly number[],
+): boolean {
+  const k = INTERVALO_MESES[periodicidade];
+  return previstos.some((m, i) => m - (i === 0 ? 1 : (previstos[i - 1] as number)) > k);
+}
+
+/** O contrato como o cronograma o enxerga: início, `N` (RN-022) e meses de visita (RN-199). */
+export interface ContratoDoCronograma {
+  inicio: string;
+  meses: number;
+  /** `contract.visit_months`. Ausente = todos os meses (retrato anterior à DEC-45). */
+  visitas?: readonly number[];
 }
 
 export interface AtividadeDoPlano {
@@ -65,14 +99,14 @@ export interface OcorrenciaPrevista extends MesDoContrato {
  * que entra no cronograma (atividades não removidas e equipamentos `ATIVO`); a seleção é de quem chama.
  */
 export function buildSchedule(
-  contrato: { inicio: string; meses: number },
+  contrato: ContratoDoCronograma,
   plano: readonly AtividadeDoPlano[],
   equipamentos: readonly EquipamentoDoCronograma[],
 ): OcorrenciaPrevista[] {
   const meses = mesesDoCronograma(contrato.inicio, contrato.meses);
   const r: OcorrenciaPrevista[] = [];
   for (const a of plano) {
-    const previstos = mesesPrevistos(a.periodicidade, contrato.meses);
+    const previstos = mesesPrevistos(a.periodicidade, contrato.meses, contrato.visitas);
     for (const e of equipamentos) {
       if (e.tipoId !== a.tipoId) continue;
       for (const m of previstos) {
@@ -93,6 +127,7 @@ export type EstadoOcorrencia = "NAO_PREVISTA" | "PREVISTA" | "PENDENTE" | "OK" |
 /** Valores do enum `unscheduled_reason` (03 §4) que o recálculo grava. */
 export type MotivoRecalculo =
   | "RECALCULO_PERIODICIDADE"
+  | "RECALCULO_VISITAS"
   | "ATIVIDADE_REMOVIDA_DO_PLANO"
   | "EQUIPAMENTO_INATIVADO";
 
@@ -144,14 +179,16 @@ export function primeiroMesRecalculavel(inicio: string, hoje: string): number {
  * - Ocorrência em visita iniciada ou registrada não muda (RN-066).
  * - Célula que volta a ser prevista reaproveita a linha `NAO_PREVISTA` (RN-184, decisão B10).
  * - O motivo do Ø sai da causa: atividade fora do plano (RN-183), equipamento fora dos ativos
- *   (RN-068) ou, com os dois presentes, a periodicidade (RN-032).
+ *   (RN-068) ou, com os dois presentes, a causa do recálculo: periodicidade (RN-032) ou meses de
+ *   visita do contrato (RN-201).
  */
 export function recalcularCronograma(
-  contrato: { inicio: string; meses: number },
+  contrato: ContratoDoCronograma,
   plano: readonly AtividadeDoPlano[],
   equipamentos: readonly EquipamentoDoCronograma[],
   existentes: readonly OcorrenciaExistente[],
   hoje: string,
+  causa: "RECALCULO_PERIODICIDADE" | "RECALCULO_VISITAS" = "RECALCULO_PERIODICIDADE",
 ): Recalculo {
   const desde = primeiroMesRecalculavel(contrato.inicio, hoje);
   const chave = (atividadeId: string, equipamentoId: string, indice: number) =>
@@ -177,7 +214,7 @@ export function recalcularCronograma(
         ? "ATIVIDADE_REMOVIDA_DO_PLANO"
         : !ativos.has(o.equipamentoId)
           ? "EQUIPAMENTO_INATIVADO"
-          : "RECALCULO_PERIODICIDADE";
+          : causa;
       r.desprever.push({ id: o.id, motivo });
     }
   }

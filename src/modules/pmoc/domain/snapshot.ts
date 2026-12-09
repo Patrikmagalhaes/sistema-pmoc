@@ -61,6 +61,11 @@ export interface ContratoDoDocumento {
   inicio: string;
   fim: string;
   meses: number;
+  /**
+   * RN-199 (DEC-45): meses de visita do contrato na emissão. Ausente nos retratos anteriores à
+   * migração 0028, que eram todos mensais (todos os meses). Não é impresso no PDF.
+   */
+  visitas?: number[];
   art: string;
   th: string | null;
   revisao: string | null;
@@ -200,7 +205,7 @@ export function montarSnapshot(d: DadosDoDocumento): SnapshotPmocV1 {
           periodicidade: a.periodicidade,
           natureza: a.natureza,
           unidade: a.unidade,
-          previstos: mesesPrevistos(a.periodicidade, meses),
+          previstos: mesesPrevistos(a.periodicidade, meses, d.contrato.visitas),
         })),
         equipamentos: ativos
           .filter((e) => e.tipoId === t.id)

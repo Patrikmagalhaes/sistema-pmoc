@@ -1,9 +1,25 @@
 import "server-only";
 import { normalizarCnpj } from "@/lib/cnpj";
+import {
+  type FrequenciaVisitas,
+  MSG_MESES_VISITA,
+  mesAnoDoIndice,
+  mesesTravadosAte,
+  mesmasVisitas,
+  mesTravadoAlterado,
+  msgMesesTravados,
+  type Visitas,
+  visitasDoFormulario,
+} from "@/lib/frequencia-visitas";
 import { type FiltrosDoPainel, type GrupoDoPainel, LINHAS_POR_GRUPO } from "@/lib/painel";
 import { exigePercentual } from "@/lib/reajuste";
 import { can } from "@/modules/autorizacao";
-import { tornarHistoricoNaTransacao } from "@/modules/pmoc";
+import {
+  type ImpactoDoRecalculo,
+  impactoDoRecalculoNaTransacao,
+  recalcularCronogramaNaTransacao,
+  tornarHistoricoNaTransacao,
+} from "@/modules/pmoc";
 import type { RequestContext } from "@/server/context";
 import type { Database, Tx } from "@/server/db";
 import { restricaoViolada } from "@/server/db/errors";
@@ -12,6 +28,7 @@ import {
   estadoDoContrato,
   estadoPorDatas,
   hojeEmSaoPaulo,
+  mesesDoContrato,
   podeCancelar,
   podeRenovar,
 } from "./domain/contrato";
@@ -32,6 +49,8 @@ import {
   criarContratoSchema,
   criarLocalSchema,
   excluirSchema,
+  type PreviaDeVisitasInput,
+  previaDeVisitasSchema,
 } from "./schemas";
 
 /** Erro de regra do módulo; `codigo` é estável e `campo` leva a mensagem ao campo (UF-02). */
@@ -89,9 +108,11 @@ async function escrever<T>(
   ctx: RequestContext,
   deps: ClientesDeps,
   fn: (tx: Tx) => Promise<T>,
+  /** UF-10: motivo opcional, gravado em `audit_log.reason`. */
+  motivo: string | null = null,
 ): Promise<T> {
   try {
-    return await deps.db.withTransaction(ctx, fn);
+    return await deps.db.withTransaction(motivo ? { ...ctx, reason: motivo } : ctx, fn);
   } catch (e) {
     // Corrida entre a checagem de CNPJ e o INSERT: o índice único decide (RF-05.4).
     const r = restricaoViolada(e);
@@ -104,6 +125,9 @@ async function escrever<T>(
     }
     if (r === "contract_dates_locked") throw datasTravadas();
     if (r === "contract_cancelled_final") throw contratoCancelado();
+    if (r === "contract_visit_months_ok") {
+      throw new ErroClientes("VALIDACAO", MSG_MESES_VISITA, "mesesVisita"); // E-06.11
+    }
     throw e;
   }
 }
@@ -340,6 +364,46 @@ export interface ContratoCompleto extends repo.Contrato {
   podeCriarPmoc: boolean;
   /** DEC-43: valor e índice de reajuste; `null` para quem não é ADM (RN-196). */
   financeiro: repo.FinanceiroContrato | null;
+  /** RN-201 / E-06.12: frequência e meses editáveis (não `ENCERRADO`/`CANCELADO`, PMOC não histórico). */
+  visitasEditaveis: boolean;
+  /** E-06.12: por que a frequência está travada (`null` quando editável). */
+  dicaVisitasTravadas: string | null;
+  /** RN-201 (opção B): meses `1..mesesTravadosAte` travados na grade (0 = nenhum). */
+  mesesTravadosAte: number;
+}
+
+/**
+ * RN-201 / E-06.12: contrato `ENCERRADO` ou `CANCELADO` (pelas datas, RN-017) ou PMOC `HISTORICO` não
+ * muda frequência nem meses.
+ */
+function visitasTravadas(c: repo.Contrato, hoje: string): string | null {
+  const estado = estadoDoContrato(c.situacao, c.inicio, c.fim, hoje);
+  if (estado === "CANCELADO") return "Frequência travada: o contrato está cancelado.";
+  if (estado === "ENCERRADO") return "Frequência travada: o contrato está encerrado.";
+  if (c.estadoPmoc === "HISTORICO") {
+    return "Frequência travada: o PMOC deste contrato é histórico.";
+  }
+  return null;
+}
+
+/**
+ * RN-201: confere a mudança de frequência ou meses de um contrato que já existe. Devolve `true` se a
+ * lista mudou. Com PMOC emitido, os meses até o corrente não podem mudar (opção B; E-06.13).
+ */
+function conferirMudancaDeVisitas(c: repo.Contrato, novas: Visitas, hoje: string): boolean {
+  const antes: Visitas = { frequencia: c.frequencia, meses: c.mesesVisita };
+  if (mesmasVisitas(antes, novas)) return false;
+  const travada = visitasTravadas(c, hoje);
+  if (travada) throw new ErroClientes("ESTADO", travada, "frequencia"); // E-06.12
+  const ate = mesesTravadosAte(c.inicio, hoje, c.meses, c.pmocEmitido);
+  if (mesTravadoAlterado(antes.meses, novas.meses, ate) !== null) {
+    throw new ErroClientes(
+      "VALIDACAO",
+      msgMesesTravados(mesAnoDoIndice(c.inicio, ate)), // E-06.13
+      "mesesVisita",
+    );
+  }
+  return true;
 }
 
 /** TL-110 aba Contratos e PMOC. `null` = local não encontrado ou de outro cliente (RN-162). */
@@ -376,10 +440,14 @@ export async function obterContrato(
   if (!lido) return null;
   const { c, financeiro } = lido;
   // RN-017: pelas datas, sem esperar o processamento diário atualizar o estado gravado (RN-142).
-  const estadoHoje = estadoDoContrato(c.situacao, c.inicio, c.fim, hojeEmSaoPaulo(agora));
+  const hoje = hojeEmSaoPaulo(agora);
+  const estadoHoje = estadoDoContrato(c.situacao, c.inicio, c.fim, hoje);
   return {
     ...c,
     financeiro,
+    visitasEditaveis: visitasTravadas(c, hoje) === null,
+    dicaVisitasTravadas: visitasTravadas(c, hoje),
+    mesesTravadosAte: mesesTravadosAte(c.inicio, hoje, c.meses, c.pmocEmitido),
     podeCancelar: podeCancelar(c.situacao),
     podeRenovar: podeRenovar(c.situacao, c.temPosterior),
     podeConfirmarRenovacao:
@@ -403,6 +471,13 @@ export async function sugestaoDeRenovacao(
   anteriorId: string;
   inicio: string;
   financeiro: repo.FinanceiroContrato | null;
+  /** RN-202: a tela refaz os meses para o `N` novo (`visitasDaRenovacao`) quando o fim é escolhido. */
+  visitasAnteriores: {
+    inicio: string;
+    n: number;
+    frequencia: FrequenciaVisitas;
+    meses: number[];
+  };
 } | null> {
   const a = await obterContrato(ctx, anteriorId, deps);
   if (!a?.podeRenovar) return null;
@@ -411,13 +486,28 @@ export async function sugestaoDeRenovacao(
     anteriorId: a.id,
     inicio: diaSeguinte(a.fim),
     financeiro: a.financeiro,
+    visitasAnteriores: {
+      inicio: a.inicio,
+      n: a.meses,
+      frequencia: a.frequencia,
+      meses: a.mesesVisita,
+    },
   };
 }
 
-/** RN-195 / CA-07.5: com índice que não é "Percentual fixo", o % nunca é gravado. */
-const comPercentualCoerente = <T extends repo.DadosContrato>(v: T): T => ({
+/**
+ * RN-195 / CA-07.5: com índice que não é "Percentual fixo", o % nunca é gravado. RN-198: com
+ * frequência fixa, a lista gravada é o padrão para o `N` das datas recebidas.
+ */
+const comDadosCoerentes = <
+  T extends Omit<repo.DadosContrato, "mesesVisita"> & { mesesVisita?: number[] | null },
+>(
+  v: T,
+): T & repo.DadosContrato => ({
   ...v,
   percentual: exigePercentual(v.indice) ? v.percentual : null,
+  mesesVisita: visitasDoFormulario(v.frequencia, v.mesesVisita, mesesDoContrato(v.inicio, v.fim))
+    .meses,
 });
 
 /**
@@ -431,7 +521,7 @@ export async function criarContrato(
   agora = new Date(),
 ): Promise<{ id: string }> {
   exigirEscrita(ctx);
-  const v = comPercentualCoerente(criarContratoSchema.parse(input));
+  const v = comDadosCoerentes(criarContratoSchema.parse(input));
   return escrever(ctx, deps, async (tx) => {
     await repo.travarLocal(tx, v.localId);
     if (!(await repo.buscarLocal(tx, v.localId))) throw naoEncontrado("Local");
@@ -447,24 +537,79 @@ export async function criarContrato(
   });
 }
 
-/** TL-112 "Salvar": datas travadas após a emissão (RN-145); cancelado é só leitura (E-06.7). */
+/**
+ * TL-112 "Salvar": datas travadas após a emissão (RN-145); cancelado é só leitura (E-06.7). Mudança
+ * de frequência ou meses (DEC-45): travada em E-06.12 e, com PMOC emitido, nos meses até o corrente
+ * (E-06.13); com PMOC `EMITIDO` ou `ASSINADO_CLIENTE`, recalcula o cronograma e as visitas não
+ * iniciadas na mesma transação (RN-201, `RECALCULO_VISITAS`). O resultado do recálculo volta para a
+ * tela (`null` = nada recalculado).
+ */
 export async function atualizarContrato(
   ctx: RequestContext,
   input: AtualizarContratoInput,
   deps: ClientesDeps,
   agora = new Date(),
-): Promise<void> {
+): Promise<{ recalculo: Awaited<ReturnType<typeof recalcularCronogramaNaTransacao>> }> {
   exigirEscrita(ctx);
-  const v = comPercentualCoerente(atualizarContratoSchema.parse(input));
-  await escrever(ctx, deps, async (tx) => {
+  const v = comDadosCoerentes(atualizarContratoSchema.parse(input));
+  const hoje = hojeEmSaoPaulo(agora);
+  return escrever(
+    ctx,
+    deps,
+    async (tx) => {
+      // Trava antes de ler, como o cancelamento: uma emissão em andamento trava o contrato (RN-009);
+      // esperar por ela faz as checagens abaixo verem o PMOC já emitido.
+      await repo.travarContrato(tx, v.id);
+      const c = await repo.buscarContrato(tx, v.id);
+      if (!c) throw naoEncontrado("Contrato");
+      if (c.situacao === "CANCELADO") throw contratoCancelado();
+      if (c.pmocEmitido && (v.inicio !== c.inicio || v.fim !== c.fim)) throw datasTravadas();
+      const mudouVisitas = conferirMudancaDeVisitas(
+        c,
+        { frequencia: v.frequencia, meses: v.mesesVisita },
+        hoje,
+      );
+      await repo.travarLocal(tx, c.localId);
+      await conferirSobreposicao(tx, c.localId, v.inicio, v.fim, v.id);
+      const situacao = estadoPorDatas(v.inicio, v.fim, hoje);
+      if (!(await repo.atualizarContrato(tx, v.id, v, situacao, v.rowVersion))) throw conflito();
+      // RN-201: sem PMOC emitido (ou em rascunho), a pré-visualização já usa os meses novos (RN-006).
+      const recalculo =
+        mudouVisitas && c.pmocId && c.pmocEmitido
+          ? await recalcularCronogramaNaTransacao(tx, c.pmocId, agora, "RECALCULO_VISITAS")
+          : null;
+      return { recalculo };
+    },
+    v.motivo,
+  );
+}
+
+/**
+ * FL-06 "mudar a frequência com PMOC emitido" passo 2 (RN-201): o impacto da mudança, sem gravar
+ * nada. `null` = sem PMOC `EMITIDO`/`ASSINADO_CLIENTE` (a tela grava direto, sem diálogo). As mesmas
+ * checagens do salvar (E-06.12, E-06.13) valem aqui, para o diálogo não prometer o que o salvar recusa.
+ */
+export async function previaDaMudancaDeVisitas(
+  ctx: RequestContext,
+  input: PreviaDeVisitasInput,
+  deps: ClientesDeps,
+  agora = new Date(),
+): Promise<ImpactoDoRecalculo | null> {
+  exigirEscrita(ctx);
+  const v = previaDeVisitasSchema.parse(input);
+  const hoje = hojeEmSaoPaulo(agora);
+  return deps.db.withTransaction(ctx, async (tx) => {
     const c = await repo.buscarContrato(tx, v.id);
     if (!c) throw naoEncontrado("Contrato");
     if (c.situacao === "CANCELADO") throw contratoCancelado();
-    if (c.pmocEmitido && (v.inicio !== c.inicio || v.fim !== c.fim)) throw datasTravadas();
-    await repo.travarLocal(tx, c.localId);
-    await conferirSobreposicao(tx, c.localId, v.inicio, v.fim, v.id);
-    const situacao = estadoPorDatas(v.inicio, v.fim, hojeEmSaoPaulo(agora));
-    if (!(await repo.atualizarContrato(tx, v.id, v, situacao, v.rowVersion))) throw conflito();
+    const novas = visitasDoFormulario(v.frequencia, v.mesesVisita, c.meses);
+    if (!conferirMudancaDeVisitas(c, novas, hoje) || !c.pmocId || !c.pmocEmitido) return null;
+    return impactoDoRecalculoNaTransacao(
+      tx,
+      c.pmocId,
+      { visitas: novas.meses, causa: "RECALCULO_VISITAS" },
+      agora,
+    );
   });
 }
 

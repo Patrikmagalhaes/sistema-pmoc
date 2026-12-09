@@ -157,6 +157,7 @@ describe("TL-100 grupos do painel", () => {
         art: "ART-2",
         valor: "12000.00",
         indice: "IPCA",
+        frequencia: "MENSAL",
       },
       amb.deps,
       quase,

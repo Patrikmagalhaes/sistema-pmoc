@@ -56,6 +56,7 @@ import {
   obterCliente,
   obterContrato,
   obterLocal,
+  previaDaMudancaDeVisitas,
 } from "../../src/modules/clientes";
 import { enviarCertificado, salvarEmpresa, salvarRt } from "../../src/modules/empresa";
 import {
@@ -184,6 +185,9 @@ const ACTIONS: Record<string, Caso> = {
   ),
   "adm/clientes#confirmarRenovacaoAction": soAdm((c) =>
     confirmarRenovacao(c, { id: S.contractBId, rowVersion: 1 }, d),
+  ),
+  "adm/clientes#previaDaMudancaDeVisitasAction": soAdm((c) =>
+    previaDaMudancaDeVisitas(c, { id: S.contractBId, frequencia: "BIMESTRAL" }, d),
   ),
   "adm/clientes#excluirContratoAction": soAdm((c) =>
     excluirContrato(c, { id: S.contractBId, ...v }, d),

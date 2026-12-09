@@ -70,7 +70,8 @@ async function novoLocal(): Promise<string> {
 }
 
 /** DEC-43 / RN-195: valor e índice obrigatórios em todo contrato. */
-const VALOR = { valor: "12000.00", indice: "IPCA" };
+// DEC-45: os testes antigos usam contrato mensal (o mesmo cronograma de antes da 0028).
+const VALOR = { valor: "12000.00", indice: "IPCA", frequencia: "MENSAL" };
 
 const contrato = (localId: string, inicio: string, fim: string, extra = {}) => ({
   localId,
@@ -314,6 +315,13 @@ describe("renovar e confirmar renovação (RF-15; RN-192; FL-06)", () => {
       anteriorId: a.id,
       inicio: "2027-01-01",
       financeiro: { valor: "12000.00", indice: "IPCA", percentual: null },
+      // CA-15.3: a grade do contrato novo parte dos meses do anterior.
+      visitasAnteriores: {
+        inicio: "2026-01-01",
+        n: 12,
+        frequencia: "MENSAL",
+        meses: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      },
     });
     const n = await novoContrato(l, "2027-01-01", "2027-12-31", { anteriorId: a.id });
     expect(n).toMatchObject({
@@ -456,6 +464,7 @@ describe("valor e reajuste (DEC-43; RN-195 a RN-197; E-06.8 a E-06.10)", () => {
         valor: "12000.00",
         indice: "PERCENTUAL_FIXO",
         percentual: "6.50",
+        frequencia: "MENSAL",
       },
       deps,
       AGORA,
@@ -567,5 +576,97 @@ describe("isolamento (RN-162; SEG-25)", () => {
         excluirContrato(ctx, { id: SEED.contractAId, rowVersion: 1 }, deps),
       ).rejects.toMatchObject({ codigo: "SEM_PERMISSAO" });
     }
+  });
+});
+
+describe("frequência de visitas (DEC-45; RN-198, RN-201, RN-202; E-06.11, E-06.12)", () => {
+  // `obterContrato` traz valor e índice em `financeiro`; o salvar os recebe no topo.
+  const salvar = (c: NonNullable<Awaited<ReturnType<typeof obterContrato>>>, extra = {}) =>
+    atualizarContrato(admCtx(), { ...c, valor: "12000.00", indice: "IPCA", ...extra }, deps, AGORA);
+  const valorDe = async (id: string) =>
+    (await owner`SELECT total_value::text AS v FROM contract WHERE id = ${id}`)[0]?.v;
+
+  it("CA-07.8: trimestral grava jan, abr, jul, out; personalizada grava os meses escolhidos", async () => {
+    const l = await novoLocal();
+    const c = await novoContrato(l, "2027-01-01", "2027-12-31", {
+      frequencia: "TRIMESTRAL",
+      mesesVisita: [2, 3], // ignorada com frequência fixa (RN-198)
+    });
+    expect([c.frequencia, c.mesesVisita]).toEqual(["TRIMESTRAL", [1, 4, 7, 10]]);
+    await salvar(c, { frequencia: "PERSONALIZADA", mesesVisita: [12, 1, 2, 3, 5, 7, 9, 11] });
+    const x = await obterContrato(admCtx(), c.id, deps);
+    expect([x?.frequencia, x?.mesesVisita]).toEqual(["PERSONALIZADA", [1, 2, 3, 5, 7, 9, 11, 12]]);
+    // Sem PMOC emitido: nada travado (RN-201).
+    expect([x?.visitasEditaveis, x?.mesesTravadosAte]).toEqual([true, 0]);
+  });
+
+  it("CA-07.9 / E-06.11: personalizada sem mês, ou fora da vigência, é recusada", async () => {
+    const l = await novoLocal();
+    for (const mesesVisita of [[], [13], null]) {
+      await expect(
+        criarContrato(
+          admCtx(),
+          contrato(l, "2027-01-01", "2027-12-31", { frequencia: "PERSONALIZADA", mesesVisita }),
+          deps,
+          AGORA,
+        ),
+      ).rejects.toThrow(/Marque ao menos um mês de visita/);
+    }
+    await expect(
+      criarContrato(admCtx(), contrato(l, "2027-01-01", "2027-12-31", { frequencia: "MB" }), deps),
+    ).rejects.toThrow(/Marque ao menos um mês de visita/);
+  });
+
+  it("RN-198: o CHECK do banco recusa lista fora do padrão da frequência fixa", async () => {
+    const l = await novoLocal();
+    const c = await novoContrato(l, "2027-01-01", "2027-12-31");
+    expect([c.frequencia, c.mesesVisita]).toEqual([
+      "MENSAL",
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    ]);
+    for (const [f, m] of [
+      ["BIMESTRAL", "{1,2}"],
+      ["PERSONALIZADA", "{}"],
+      ["PERSONALIZADA", "{3,1}"],
+      ["PERSONALIZADA", "{1,13}"],
+      ["SEMANAL", "{1}"],
+    ] as const) {
+      await expect(
+        owner.begin(async (tx) => {
+          await tx`SELECT set_config('app.source', 'SISTEMA', true)`;
+          await tx`UPDATE contract SET visit_frequency = ${f}, visit_months = ${m}::smallint[]
+            WHERE id = ${c.id}`;
+        }),
+      ).rejects.toThrow(/contract_visit/);
+    }
+  });
+
+  it("E-06.12: contrato encerrado não muda a frequência (o valor continua editável)", async () => {
+    const l = await novoLocal();
+    const c = await novoContrato(l, "2025-01-01", "2025-12-31");
+    expect([c.visitasEditaveis, c.dicaVisitasTravadas]).toEqual([
+      false,
+      "Frequência travada: o contrato está encerrado.",
+    ]);
+    await expect(salvar(c, { frequencia: "BIMESTRAL" })).rejects.toThrow(
+      /Frequência travada: o contrato está encerrado/,
+    );
+    await salvar(c, { valor: "15000.00" });
+    expect(await valorDe(c.id)).toBe("15000.00");
+  });
+
+  it("CA-15.3 / RN-202: a renovação traz a frequência e os meses do anterior", async () => {
+    const l = await novoLocal();
+    const a = await novoContrato(l, "2026-01-01", "2026-12-31", {
+      frequencia: "PERSONALIZADA",
+      mesesVisita: [1, 2, 3, 5, 7, 9, 11, 12],
+    });
+    const s = await sugestaoDeRenovacao(admCtx(), a.id, deps);
+    expect(s?.visitasAnteriores).toEqual({
+      inicio: "2026-01-01",
+      n: 12,
+      frequencia: "PERSONALIZADA",
+      meses: [1, 2, 3, 5, 7, 9, 11, 12],
+    });
   });
 });

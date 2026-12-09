@@ -171,6 +171,7 @@ async function cenario(tipos: {
       art: "ART-1",
       valor: "12000.00",
       indice: "IPCA",
+      frequencia: "MENSAL",
     },
     deps,
     AGORA,

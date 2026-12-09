@@ -15,6 +15,7 @@ import {
   excluirCliente,
   excluirContrato,
   excluirLocal,
+  previaDaMudancaDeVisitas,
 } from "@/modules/clientes";
 import { sessionAction } from "@/server/action";
 import { getDatabase } from "@/server/db";
@@ -140,6 +141,9 @@ const dadosContrato = {
   valor: z.string(),
   indice: z.string(),
   percentual: z.string().nullish(),
+  // DEC-45: validados no serviço (RN-198; E-06.11 a E-06.13).
+  frequencia: z.string(),
+  mesesVisita: z.array(z.number().int()).nullish(),
 };
 
 /** TL-112 "Salvar" (criação e renovação, com `anteriorId`). */
@@ -149,13 +153,30 @@ export const criarContratoAction = sessionAction
     executar(() => criarContrato(ctx.req, parsedInput, deps())),
   );
 
+/** TL-112 "Salvar" do contrato existente; com recálculo (RN-201), devolve o resultado. */
 export const atualizarContratoAction = sessionAction
-  .inputSchema(z.object({ ...comVersao, ...dadosContrato }))
+  .inputSchema(z.object({ ...comVersao, ...dadosContrato, motivo: z.string().nullish() }))
   .action(async ({ parsedInput, ctx }) =>
     executar(async () => {
-      await atualizarContrato(ctx.req, parsedInput, deps());
-      return {};
+      const { recalculo } = await atualizarContrato(ctx.req, parsedInput, deps());
+      revalidatePath("/adm/pmocs");
+      return { recalculo };
     }),
+  );
+
+/** FL-06 "mudar a frequência com PMOC emitido" passo 2 (RN-201): prévia, nada é gravado. */
+export const previaDaMudancaDeVisitasAction = sessionAction
+  .inputSchema(
+    z.object({
+      id: z.uuid(),
+      frequencia: z.string(),
+      mesesVisita: z.array(z.number().int()).nullish(),
+    }),
+  )
+  .action(async ({ parsedInput, ctx }) =>
+    executar(async () => ({
+      impacto: await previaDaMudancaDeVisitas(ctx.req, parsedInput, deps()),
+    })),
   );
 
 /** TL-112 "Cancelar contrato" (RN-144): data e motivo obrigatório. */

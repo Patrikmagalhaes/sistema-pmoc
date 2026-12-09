@@ -75,8 +75,8 @@ async function load() {
       SELECT id, 'S' || right(id::text, 4), 'Local ' || legal_name,
              'Rua Local', '1', 'São Paulo', 'SP', '01001000'
       FROM client WHERE id::text LIKE '5c%'`);
-    await tx.execute(sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
-      SELECT s.id, '2026-01-01', '2026-12-31', 'ART-S05', 'VIGENTE', 12000, 'IPCA'
+    await tx.execute(sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index, visit_frequency, visit_months)
+      SELECT s.id, '2026-01-01', '2026-12-31', 'ART-S05', 'VIGENTE', 12000, 'IPCA', 'MENSAL', '{1,2,3,4,5,6,7,8,9,10,11,12}'
       FROM site s WHERE s.client_id::text LIKE '5c%'`);
     await tx.execute(sql`INSERT INTO pmoc (contract_id)
       SELECT c.id FROM contract c JOIN site s ON s.id = c.site_id WHERE s.client_id::text LIKE '5c%'`);

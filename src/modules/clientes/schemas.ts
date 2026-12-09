@@ -2,6 +2,13 @@ import { z } from "zod";
 import { cnpjValido, normalizarCnpj } from "@/lib/cnpj";
 import { enderecoSchema, telefoneOpcional } from "@/lib/endereco";
 import {
+  ehFrequenciaVisitas,
+  type FrequenciaVisitas,
+  MSG_MESES_VISITA,
+  mesesDeVisitaValidos,
+  visitasDoFormulario,
+} from "@/lib/frequencia-visitas";
+import {
   ehIndiceReajuste,
   exigePercentual,
   type IndiceReajuste,
@@ -11,7 +18,7 @@ import {
   percentualReajusteValido,
   valorTotalValido,
 } from "@/lib/reajuste";
-import { dataValida } from "./domain/contrato";
+import { dataValida, mesesDoContrato } from "./domain/contrato";
 
 const id = z.uuid();
 const versao = z.number().int().min(1);
@@ -85,6 +92,13 @@ const dadosContrato = z
       .refine(ehIndiceReajuste, MSG_INDICE) // E-06.9
       .transform((v) => v as IndiceReajuste),
     percentual: opcional,
+    // DEC-45 / RN-198: frequência obrigatória; a lista só vale com "Personalizada" (as fixas são
+    // refeitas pelo padrão, `visitasDoFormulario`).
+    frequencia: z
+      .string({ error: MSG_MESES_VISITA })
+      .refine(ehFrequenciaVisitas, MSG_MESES_VISITA) // E-06.11
+      .transform((v) => v as FrequenciaVisitas),
+    mesesVisita: z.array(z.number().int()).nullish(),
   })
   .refine((v) => v.fim > v.inicio, {
     path: ["fim"],
@@ -93,14 +107,38 @@ const dadosContrato = z
   .refine((v) => !exigePercentual(v.indice) || percentualReajusteValido(v.percentual), {
     path: ["percentual"],
     message: MSG_PERCENTUAL, // E-06.10
-  });
+  })
+  .refine(
+    (v) => {
+      // Datas inválidas já têm erro próprio (E-06.1); aqui só a lista (E-06.11, CA-07.9).
+      if (!(v.fim > v.inicio)) return true;
+      const n = mesesDoContrato(v.inicio, v.fim);
+      const w = visitasDoFormulario(v.frequencia, v.mesesVisita, n);
+      return mesesDeVisitaValidos(w.frequencia, w.meses, n);
+    },
+    { path: ["mesesVisita"], message: MSG_MESES_VISITA },
+  );
 
 export const criarContratoSchema = z
   .object({ localId: id, anteriorId: id.nullish() })
   .and(dadosContrato);
 export type CriarContratoInput = z.input<typeof criarContratoSchema>;
-export const atualizarContratoSchema = z.object({ id, rowVersion: versao }).and(dadosContrato);
+/** `motivo`: opcional (UF-10); vai para `audit_log.reason` quando há recálculo (RN-201). */
+export const atualizarContratoSchema = z
+  .object({ id, rowVersion: versao, motivo: opcional })
+  .and(dadosContrato);
 export type AtualizarContratoInput = z.input<typeof atualizarContratoSchema>;
+
+/** FL-06 "mudar a frequência com PMOC emitido" passo 2 (RN-201): prévia, sem gravar. */
+export const previaDeVisitasSchema = z.object({
+  id,
+  frequencia: z
+    .string({ error: MSG_MESES_VISITA })
+    .refine(ehFrequenciaVisitas, MSG_MESES_VISITA)
+    .transform((v) => v as FrequenciaVisitas),
+  mesesVisita: z.array(z.number().int()).nullish(),
+});
+export type PreviaDeVisitasInput = z.input<typeof previaDeVisitasSchema>;
 
 /** RN-144: data entre início e fim (conferida no serviço) e motivo obrigatório (decisão R2 2.5). */
 export const cancelarContratoSchema = z.object({

@@ -14,6 +14,7 @@ import {
   type EquipamentoDoCronograma,
   gravarRecalculoNaTransacao,
   type MesDoContrato,
+  maisFrequenteQueAsVisitas,
   mesesDoCronograma,
   mesesPrevistos,
   ocorrenciasDoPmocNaTransacao,
@@ -200,6 +201,10 @@ const recalculavel = (p: repo.Pmoc) =>
 export interface HipoteseDeRecalculo {
   plano?: (atual: AtividadeDoPlano[]) => AtividadeDoPlano[];
   equipamentos?: (atual: EquipamentoDoCronograma[]) => EquipamentoDoCronograma[];
+  /** RN-201: meses de visita do contrato como ficariam (prévia da TL-112). */
+  visitas?: readonly number[];
+  /** Motivo do Ø das ocorrências que saem (RN-032 ou RN-201). */
+  causa?: "RECALCULO_PERIODICIDADE" | "RECALCULO_VISITAS";
 }
 
 /** O que o recálculo muda (ou mudaria, na prévia). */
@@ -253,7 +258,7 @@ async function planejarRecalculo(
   const ativos = await repo.equipamentosAtivos(tx, p.localId);
   const equipamentos = hipotese.equipamentos ? hipotese.equipamentos(ativos) : ativos;
   const existentes = await ocorrenciasDoPmocNaTransacao(tx, p.id);
-  const contrato = { inicio: p.inicio, meses: p.meses };
+  const contrato = { inicio: p.inicio, meses: p.meses, visitas: hipotese.visitas ?? p.visitas };
   return {
     aPartirDoMes: primeiroMesRecalculavel(p.inicio, hoje),
     mesCorrente: hoje.slice(0, 7),
@@ -266,8 +271,16 @@ async function planejarRecalculo(
         equipamentos,
         existentes.map((o) => ({ ...o, emVisitaIniciada: false })),
         hoje,
+        hipotese.causa,
       ),
-    recalculo: recalcularCronograma(contrato, plano, equipamentos, existentes, hoje),
+    recalculo: recalcularCronograma(
+      contrato,
+      plano,
+      equipamentos,
+      existentes,
+      hoje,
+      hipotese.causa,
+    ),
     visitas,
   };
 }
@@ -331,10 +344,13 @@ export async function recalcularCronogramaNaTransacao(
   tx: Tx,
   pmocId: string,
   agora: Date,
+  causa: HipoteseDeRecalculo["causa"] = "RECALCULO_PERIODICIDADE",
 ): Promise<ResultadoRecalculo | null> {
   const p = await repo.buscarPmoc(tx, pmocId, true);
   if (!p || !recalculavel(p)) return null;
-  const { aPartirDoMes, mesCorrente, recalculo, visitas } = await planejarRecalculo(tx, p, agora);
+  const { aPartirDoMes, mesCorrente, recalculo, visitas } = await planejarRecalculo(tx, p, agora, {
+    causa,
+  });
   if (recalculo.inserir.length + recalculo.prever.length + recalculo.desprever.length === 0) {
     return SEM_IMPACTO(aPartirDoMes, mesCorrente);
   }
@@ -425,6 +441,8 @@ export interface AtividadeNoPlano extends repo.AtividadePlano {
    * emitido, das ocorrências gravadas (HM-1): o recálculo só muda os meses futuros (RN-032).
    */
   previstos: number[];
+  /** RN-200 / CA-10.3: as visitas do contrato espaçam a atividade além da periodicidade (só aviso). */
+  maisFrequenteQueAsVisitas: boolean;
 }
 
 export interface TipoNoPlano extends repo.TipoDoPlano {
@@ -504,7 +522,14 @@ export async function obterPmoc(
         ...t,
         atividades: ordenarAtividades(vivas.filter((a) => a.tipoId === t.id)).map((a) => ({
           ...a,
-          previstos: rascunho ? mesesPrevistos(a.periodicidade, p.meses) : mesesGravados(a.id),
+          previstos: rascunho
+            ? mesesPrevistos(a.periodicidade, p.meses, p.visitas)
+            : mesesGravados(a.id),
+          // RN-200 / CA-10.3: aviso (não bloqueia) quando as visitas espaçam a atividade.
+          maisFrequenteQueAsVisitas: maisFrequenteQueAsVisitas(
+            a.periodicidade,
+            mesesPrevistos(a.periodicidade, p.meses, p.visitas),
+          ),
         })),
         removidas: plano.filter((a) => a.removida && a.tipoId === t.id),
         disponiveis: disponiveis.filter((d) => d.tipoId === t.id),
@@ -519,7 +544,11 @@ export async function obterPmoc(
       planoAlterado:
         emitido &&
         retrato !== null &&
-        planoAlteradoDesdeAVersao(retrato, planoComparavel(plano, equipamentos)),
+        planoAlteradoDesdeAVersao(
+          retrato,
+          planoComparavel(plano, equipamentos, p.visitas),
+          p.meses,
+        ),
       versoes,
       observacoes,
       podeRegistrarObservacao:

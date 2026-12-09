@@ -1,6 +1,7 @@
 import "server-only";
 import { type SQL, sql } from "drizzle-orm";
 import type { Endereco } from "@/lib/endereco";
+import type { FrequenciaVisitas } from "@/lib/frequencia-visitas";
 import type { IndiceReajuste } from "@/lib/reajuste";
 import type { Tx } from "@/server/db";
 
@@ -317,10 +318,15 @@ export interface Contrato extends LinhaContrato {
   anteriorTemPmoc: boolean;
   /** RF-15: o local já tem contrato posterior vivo e não cancelado (não renova de novo). */
   temPosterior: boolean;
+  /** DEC-45 / RN-198: `contract.visit_frequency`. */
+  frequencia: FrequenciaVisitas;
+  /** `contract.visit_months` (índices `1..N`). */
+  mesesVisita: number[];
 }
 
 export async function buscarContrato(tx: Tx, id: string): Promise<Contrato | null> {
   const r = await tx.execute(sql`SELECT ${colunasContrato}, k.row_version AS "rowVersion",
+      k.visit_frequency AS frequencia, k.visit_months::int[] AS "mesesVisita",
       k.site_id AS "localId", s.name AS "localNome", s.code AS "localCodigo", s.client_id AS "clienteId",
       to_char(k.cancelled_on, 'YYYY-MM-DD') AS "canceladoEm", k.cancellation_reason AS "motivoCancelamento",
       k.previous_contract_id AS "anteriorId",
@@ -376,7 +382,17 @@ export interface DadosContrato {
   indice: IndiceReajuste;
   /** Só com `PERCENTUAL_FIXO`; `null` nos outros (CHECK da 0026). */
   percentual: string | null;
+  /** DEC-45 / RN-198: a lista final (com fixa, o padrão); o CHECK da 0028 confere. */
+  frequencia: FrequenciaVisitas;
+  mesesVisita: number[];
 }
+
+/**
+ * Lista de meses como literal de array do Postgres (`{1,3,5}`). O `sql` do Drizzle expandiria um array
+ * JS em vários parâmetros; os valores são inteiros já validados (RN-198).
+ */
+const arrayDeMeses = (meses: readonly number[]) =>
+  sql`${`{${meses.map((m) => Math.trunc(m)).join(",")}}`}::smallint[]`;
 
 /**
  * DEC-43 / RN-196: valor e reajuste do contrato. Ficam fora de `colunasContrato` e de toda consulta
@@ -406,9 +422,11 @@ export async function inserirContrato(
   anteriorId: string | null,
 ): Promise<string> {
   const r = await tx.execute(sql`INSERT INTO contract (site_id, start_date, end_date, art_number,
-      th_code, revision, status, previous_contract_id, total_value, adjustment_index, adjustment_percent)
+      th_code, revision, status, previous_contract_id, total_value, adjustment_index, adjustment_percent,
+      visit_frequency, visit_months)
     VALUES (${localId}, ${c.inicio}::date, ${c.fim}::date, ${c.art}, ${c.th}, ${c.revisao},
-      ${situacao}, ${anteriorId}, ${c.valor}::numeric, ${c.indice}, ${c.percentual}::numeric)
+      ${situacao}, ${anteriorId}, ${c.valor}::numeric, ${c.indice}, ${c.percentual}::numeric,
+      ${c.frequencia}, ${arrayDeMeses(c.mesesVisita)})
     RETURNING id`);
   return (r[0] as { id: string }).id;
 }
@@ -423,7 +441,8 @@ export async function atualizarContrato(
   const r = await tx.execute(sql`UPDATE contract SET start_date = ${c.inicio}::date,
       end_date = ${c.fim}::date, art_number = ${c.art}, th_code = ${c.th}, revision = ${c.revisao},
       status = ${situacao}, total_value = ${c.valor}::numeric, adjustment_index = ${c.indice},
-      adjustment_percent = ${c.percentual}::numeric
+      adjustment_percent = ${c.percentual}::numeric, visit_frequency = ${c.frequencia},
+      visit_months = ${arrayDeMeses(c.mesesVisita)}
     WHERE id = ${id} AND row_version = ${rowVersion} AND deleted_at IS NULL RETURNING id`);
   return r.length === 1;
 }

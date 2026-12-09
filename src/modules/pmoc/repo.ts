@@ -140,6 +140,8 @@ export interface Pmoc {
   inicio: string;
   fim: string;
   meses: number;
+  /** RN-199: `contract.visit_months`. */
+  visitas: number[];
   th: string | null;
   revisao: string | null;
   localId: string;
@@ -176,7 +178,7 @@ export async function buscarPmoc(
       p.current_version_number AS "versaoAtual", (p.first_issued_at IS NOT NULL) AS "emitidoAlgumaVez",
       p.copied_from_pmoc_id AS "copiadoDe", k.id AS "contratoId", k.status AS "situacaoContrato",
       to_char(k.start_date, 'YYYY-MM-DD') AS inicio, to_char(k.end_date, 'YYYY-MM-DD') AS fim,
-      k.month_count AS meses, k.th_code AS th, k.revision AS revisao,
+      k.month_count AS meses, k.visit_months::int[] AS visitas, k.th_code AS th, k.revision AS revisao,
       s.id AS "localId", s.name AS "localNome", s.code AS "localCodigo",
       c.id AS "clienteId", c.legal_name AS "clienteRazaoSocial"
     FROM pmoc p
@@ -452,7 +454,8 @@ export async function dadosDoDocumento(
     FROM site WHERE id = ${p.localId}`);
   const contrato = await um<DadosDoDocumento["contrato"]>(sql`SELECT
       to_char(start_date, 'YYYY-MM-DD') AS inicio, to_char(end_date, 'YYYY-MM-DD') AS fim,
-      month_count AS meses, art_number AS art, th_code AS th, revision AS revisao
+      month_count AS meses, visit_months::int[] AS visitas, art_number AS art, th_code AS th,
+      revision AS revisao
     FROM contract WHERE id = ${p.contratoId}`);
   if (!empresa || !rt || !cliente || !local || !contrato) return null;
   const tipos = (await tx.execute(sql`SELECT t.id, t.name AS nome, t.plural_name AS "nomePlural",
@@ -596,16 +599,22 @@ export async function inserirObservacao(
 export async function planoDaVersaoAtual(
   tx: Tx,
   pmocId: string,
-): Promise<{ atividades: string[]; equipamentos: string[] } | null> {
+): Promise<{ atividades: string[]; equipamentos: string[]; visitas: number[] | null } | null> {
+  // `visitas`: meses de visita do contrato no retrato (DEC-45); `null` em retrato anterior à 0028.
   const r = await tx.execute(sql`SELECT
       coalesce((SELECT jsonb_agg((a->>'id') || ':' || (a->>'periodicidade'))
         FROM jsonb_array_elements(v.snapshot->'tipos') t, jsonb_array_elements(t->'atividades') a),
         '[]'::jsonb) AS atividades,
       coalesce((SELECT jsonb_agg(e->>'id')
         FROM jsonb_array_elements(v.snapshot->'tipos') t, jsonb_array_elements(t->'equipamentos') e),
-        '[]'::jsonb) AS equipamentos
+        '[]'::jsonb) AS equipamentos,
+      v.snapshot->'contrato'->'visitas' AS visitas
     FROM pmoc_version v WHERE v.pmoc_id = ${pmocId} AND v.is_current`);
-  return (r[0] as { atividades: string[]; equipamentos: string[] } | undefined) ?? null;
+  return (
+    (r[0] as
+      | { atividades: string[]; equipamentos: string[]; visitas: number[] | null }
+      | undefined) ?? null
+  );
 }
 
 /** TL-007: só o que a tela pública pode mostrar (INT-14). Nenhuma coluna de pessoa ou de cliente. */

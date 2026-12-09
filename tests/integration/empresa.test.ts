@@ -504,8 +504,8 @@ describe("E-02.7 (RF-04.5)", () => {
           address_city, address_state, address_zip)
         VALUES (${c?.id}, 'Unidade', 'Rua', '1', 'Joinville', 'SC', '89201000') RETURNING id`;
       const [k] =
-        await tx`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
-        VALUES (${s?.id}, '2026-01-01', '2026-12-31', 'ART', 'VIGENTE', 12000, 'IPCA') RETURNING id`;
+        await tx`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index, visit_frequency, visit_months)
+        VALUES (${s?.id}, '2026-01-01', '2026-12-31', 'ART', 'VIGENTE', 12000, 'IPCA', 'MENSAL', '{1,2,3,4,5,6,7,8,9,10,11,12}') RETURNING id`;
       await tx`INSERT INTO pmoc (contract_id, status, current_version_number, first_issued_at)
         VALUES (${k?.id}, 'EMITIDO', 1, now())`;
     });

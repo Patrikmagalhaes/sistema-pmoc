@@ -47,5 +47,6 @@ export {
   obterCliente,
   obterContrato,
   obterLocal,
+  previaDaMudancaDeVisitas,
   sugestaoDeRenovacao,
 } from "./service";

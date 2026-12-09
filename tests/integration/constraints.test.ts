@@ -89,17 +89,17 @@ describe("regras de coluna do doc 03", () => {
   });
 
   it("contratos não cancelados do mesmo local não se sobrepõem (RN-143)", async () => {
-    const q = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
-      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-2', 'A_INICIAR', 12000, 'IPCA')`;
+    const q = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index, visit_frequency, visit_months)
+      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-2', 'A_INICIAR', 12000, 'IPCA', 'MENSAL', '{1,2,3,4,5,6,7,8,9,10,11,12}')`;
     expect(await fails(q)).toMatch(/exclusion|conflicting/i);
   });
 
   it("contrato cancelado exige data e motivo (RN-144) e não conta na sobreposição", async () => {
-    const semMotivo = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index)
-      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-3', 'CANCELADO', 12000, 'IPCA')`;
+    const semMotivo = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, total_value, adjustment_index, visit_frequency, visit_months)
+      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-3', 'CANCELADO', 12000, 'IPCA', 'MENSAL', '{1,2,3,4,5,6,7,8,9,10,11,12}')`;
     expect(await fails(semMotivo)).toMatch(/check/i);
-    const ok = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, cancelled_on, cancellation_reason, total_value, adjustment_index)
-      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-4', 'CANCELADO', '2026-07-01', 'Teste', 12000, 'IPCA')`;
+    const ok = sql`INSERT INTO contract (site_id, start_date, end_date, art_number, status, cancelled_on, cancellation_reason, total_value, adjustment_index, visit_frequency, visit_months)
+      VALUES (${SEED.siteAId}, '2026-06-01', '2027-05-31', 'ART-4', 'CANCELADO', '2026-07-01', 'Teste', 12000, 'IPCA', 'MENSAL', '{1,2,3,4,5,6,7,8,9,10,11,12}')`;
     await expect(runAndRollback(ok)).resolves.toBeUndefined();
   });
 
@@ -107,9 +107,9 @@ describe("regras de coluna do doc 03", () => {
     // Contrato cancelado: fora da regra de sobreposição, então só os CHECKs da 0026 decidem.
     const contrato = (colunas: string, valores: string) =>
       sql.raw(`INSERT INTO contract (site_id, start_date, end_date, art_number, status, cancelled_on,
-          cancellation_reason${colunas})
+          cancellation_reason, visit_frequency, visit_months${colunas})
         VALUES ('${SEED.siteAId}', '2026-06-01', '2027-05-31', 'ART-0026', 'CANCELADO', '2026-07-01',
-          'Teste'${valores})`);
+          'Teste', 'MENSAL', '{1,2,3,4,5,6,7,8,9,10,11,12}'${valores})`);
     expect(await fails(contrato("", ""))).toMatch(/null value.*total_value/i);
     expect(await fails(contrato(", total_value", ", 1000"))).toMatch(
       /null value.*adjustment_index/i,

@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { DescriptionList } from "@/components/ui/description-list";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { formatarDataHora, formatarDataIso } from "@/lib/formato";
+import { MOTIVO_MAX } from "@/modules/acesso";
 import { obterContrato } from "@/modules/clientes";
 import { exigirArea } from "@/server/auth/sessao";
 import { getDatabase } from "@/server/db";
@@ -149,6 +150,11 @@ export default async function ContratoPage({
         contrato={{ ...c, ...c.financeiro }}
         datasTravadas={c.pmocEmitido}
         somenteLeitura={cancelado}
+        visitasEditaveis={c.visitasEditaveis}
+        dicaVisitasTravadas={c.dicaVisitasTravadas}
+        mesesTravadosAte={c.mesesTravadosAte}
+        pmocEmitido={c.estadoPmoc === "EMITIDO" || c.estadoPmoc === "ASSINADO_CLIENTE"}
+        motivoMax={MOTIVO_MAX}
       />
     </Page>
   );

@@ -4,6 +4,7 @@ import {
   buildSchedule,
   type EquipamentoDoCronograma,
   indiceDoMes,
+  maisFrequenteQueAsVisitas,
   mesesDoCronograma,
   mesesPrevistos,
   type OcorrenciaExistente,
@@ -263,5 +264,92 @@ describe("recalcularCronograma (RN-015, RN-032, RN-066 a RN-068, RN-183, RN-184)
       const r = recalcularCronograma(contrato, [], [e1], gravadas([a1], [e1]), dia);
       expect(r).toEqual({ inserir: [], prever: [], desprever: [] });
     }
+  });
+});
+
+describe("meses de visita do contrato (DEC-45; RN-199 a RN-201)", () => {
+  const todos = Array.from({ length: 12 }, (_, i) => i + 1);
+  const personalizada = [1, 2, 3, 5, 7, 9, 11, 12];
+
+  it.each(["MM", "MB", "MT", "MS", "MA"] as const)(
+    "RN-199: contrato mensal (todos os meses) dá o mesmo que antes, %s",
+    (p) => {
+      expect(mesesPrevistos(p, 12, todos)).toEqual(mesesPrevistos(p, 12));
+      expect(mesesPrevistos(p, 18, [...todos, 13, 14, 15, 16, 17, 18])).toEqual(
+        mesesPrevistos(p, 18),
+      );
+    },
+  );
+
+  it("CA-11.4: personalizada 1, 2, 3, 5, 7, 9, 11, 12", () => {
+    expect(mesesPrevistos("MB", 12, personalizada)).toEqual([1, 3, 5, 7, 9, 11]);
+    expect(mesesPrevistos("MT", 12, personalizada)).toEqual([1, 5, 9, 12]);
+    expect(mesesPrevistos("MM", 12, personalizada)).toEqual(personalizada);
+  });
+
+  it("CA-11.5: contrato bimestral, MM só nos meses de visita", () => {
+    const bimestral = [1, 3, 5, 7, 9, 11];
+    expect(mesesPrevistos("MM", 12, bimestral)).toEqual(bimestral);
+    expect(mesesPrevistos("MS", 12, bimestral)).toEqual([1, 7]);
+  });
+
+  it("RN-199: sem visita no mês 1, a 1ª ocorrência é no 1º mês de visita", () => {
+    expect(mesesPrevistos("MA", 12, [4, 10])).toEqual([4]);
+    expect(mesesPrevistos("MS", 12, [4, 10])).toEqual([4, 10]);
+    expect(mesesPrevistos("MS", 12, [4, 9])).toEqual([4]);
+  });
+
+  it("RN-199: buildSchedule não cria ocorrência em mês sem visita", () => {
+    const os = buildSchedule(
+      { inicio: "2027-01-01", meses: 12, visitas: [1, 4, 7, 10] },
+      [{ id: "a", tipoId: "T", periodicidade: "MM" }],
+      [{ id: "e", tipoId: "T" }],
+    );
+    expect(os.map((o) => o.indice)).toEqual([1, 4, 7, 10]);
+    expect(os[1]?.referencia).toBe("2027-04-01");
+  });
+
+  it("RN-200 / CA-10.3: aviso quando as visitas espaçam a atividade além da periodicidade", () => {
+    expect(maisFrequenteQueAsVisitas("MM", mesesPrevistos("MM", 12, [1, 3, 5, 7, 9, 11]))).toBe(
+      true,
+    );
+    expect(maisFrequenteQueAsVisitas("MB", mesesPrevistos("MB", 12, [1, 3, 5, 7, 9, 11]))).toBe(
+      false,
+    );
+    expect(maisFrequenteQueAsVisitas("MT", mesesPrevistos("MT", 12, personalizada))).toBe(true);
+    expect(maisFrequenteQueAsVisitas("MS", mesesPrevistos("MS", 12, personalizada))).toBe(false);
+    expect(maisFrequenteQueAsVisitas("MM", mesesPrevistos("MM", 12, todos))).toBe(false);
+    // 1º mês previsto depois de k: anual começando no mês 4 não avisa; mensal começando no 3 avisa.
+    expect(maisFrequenteQueAsVisitas("MA", [4])).toBe(false);
+    expect(maisFrequenteQueAsVisitas("MM", [3, 4])).toBe(true);
+  });
+
+  it("RN-201: mudança dos meses de visita recalcula só o futuro, com RECALCULO_VISITAS", () => {
+    const antes = { inicio: "2027-01-01", meses: 12, visitas: todos };
+    const plano = [{ id: "a", tipoId: "T", periodicidade: "MM" as const }];
+    const eq = [{ id: "e", tipoId: "T" }];
+    const existentes: OcorrenciaExistente[] = buildSchedule(antes, plano, eq).map((o) => ({
+      id: `m${o.indice}`,
+      atividadeId: o.atividadeId,
+      equipamentoId: o.equipamentoId,
+      indice: o.indice,
+      estado: o.indice <= 4 ? "OK" : "PREVISTA",
+      emVisitaIniciada: false,
+    }));
+    // Em 10/05/2027 (mês 5 corrente) passa a bimestral nos meses futuros (CA-07.10).
+    const depois = { ...antes, visitas: [1, 2, 3, 4, 5, 7, 9, 11] };
+    const r = recalcularCronograma(
+      depois,
+      plano,
+      eq,
+      existentes,
+      "2027-05-10",
+      "RECALCULO_VISITAS",
+    );
+    expect(r.inserir).toEqual([]);
+    expect(r.prever).toEqual([]);
+    expect(r.desprever).toEqual(
+      [6, 8, 10, 12].map((m) => ({ id: `m${m}`, motivo: "RECALCULO_VISITAS" })),
+    );
   });
 });

@@ -9,6 +9,7 @@ import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { avisar } from "@/components/ui/toaster";
 import { chamarAcao, type Desfecho } from "@/lib/chamar-acao";
 import { cn } from "@/lib/cn";
+import { AVISO_MAIS_FREQUENTE } from "@/lib/frequencia-visitas";
 import { useHidratado } from "@/lib/use-hidratado";
 import type { ResultadoRecalculo, TipoNoPlano } from "@/modules/pmoc";
 import {
@@ -265,6 +266,10 @@ function LinhaAtividade({
           </Select>
         ) : (
           rotulos.periodicidade[a.periodicidade]
+        )}
+        {/* RN-200 / CA-10.3: só aviso; não bloqueia a emissão nem muda a periodicidade. */}
+        {a.maisFrequenteQueAsVisitas && (
+          <p className="mt-1 text-small text-warning-text">{AVISO_MAIS_FREQUENTE}</p>
         )}
       </td>
       {podeAlterar && (

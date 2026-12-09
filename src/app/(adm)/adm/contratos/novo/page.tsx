@@ -45,8 +45,9 @@ export default async function NovoContratoPage({
       {renovacao && (
         <Alert tom="info">
           Renovação do contrato anterior. Início sugerido: {formatarDataIso(renovacao.inicio)}.
-          Valor total, índice e percentual de reajuste vieram do contrato anterior: altere se
-          precisar. Salvar não confirma a renovação: use "Confirmar renovação" no contrato novo.
+          Valor total, índice e percentual de reajuste e a frequência de visitas vieram do contrato
+          anterior: altere se precisar. Salvar não confirma a renovação: use "Confirmar renovação"
+          no contrato novo.
         </Alert>
       )}
       <ContratoForm
@@ -54,6 +55,7 @@ export default async function NovoContratoPage({
         anteriorId={renovacao?.anteriorId}
         inicioSugerido={renovacao?.inicio}
         valorSugerido={renovacao?.financeiro}
+        visitasAnteriores={renovacao?.visitasAnteriores}
       />
     </Page>
   );

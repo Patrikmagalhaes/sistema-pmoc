@@ -203,6 +203,7 @@ export async function popularDemo(
       art: "ART-DEMO-1",
       valor: "12000.00",
       indice: "IPCA",
+      frequencia: "MENSAL",
     },
     deps,
   );
@@ -284,6 +285,7 @@ export async function popularVisitasDoTecnico(
       art: "ART-APP-1",
       valor: "8500.00",
       indice: "IGP_M",
+      frequencia: "MENSAL",
     },
     deps,
   );
@@ -401,6 +403,7 @@ export async function popularPortal(
       art: "ART-PORTAL-1",
       valor: "12000.00",
       indice: "PERCENTUAL_FIXO",
+      frequencia: "MENSAL",
       percentual: "5.00",
     },
     deps,
