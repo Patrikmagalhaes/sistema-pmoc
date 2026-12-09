@@ -252,3 +252,14 @@ describe("estrutura", () => {
     expect(r).toEqual({ upd: false, ins: true, del: false, mig: false, bk: true });
   });
 });
+
+describe("migração 0028: meses de visita (RN-198; DM-25; MG-04)", () => {
+  it("a função do CHECK funciona com search_path vazio, como no pg_restore do backup (DSP-14)", async () => {
+    const r = await owner.begin(async (tx) => {
+      await tx`SELECT set_config('search_path', '', true)`;
+      return tx`SELECT public.contract_visit_months_ok('BIMESTRAL', '{1,3}'::smallint[], 4::smallint) AS ok,
+        public.contract_visit_months_ok('BIMESTRAL', '{1,2}'::smallint[], 4::smallint) AS errado`;
+    });
+    expect([r[0]?.ok, r[0]?.errado]).toEqual([true, false]);
+  });
+});

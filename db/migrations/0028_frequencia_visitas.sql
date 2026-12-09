@@ -13,6 +13,7 @@ $$;
 -- RN-198: lista não vazia, de uma dimensão começando em 1, sem NULL, estritamente crescente, toda
 -- entre 1 e n; com frequência fixa de intervalo f, igual a 1, 1+f, … <= n. Nunca devolve NULL (um
 -- CHECK com NULL passaria).
+-- A chamada leva o esquema: o pg_restore recria o CHECK com search_path vazio (ensaio do backup, DSP-14).
 CREATE FUNCTION contract_visit_months_ok(f text, meses smallint[], n smallint) RETURNS boolean
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT COALESCE(
@@ -23,7 +24,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
       WHERE meses[i] IS NULL OR meses[i] < 1 OR meses[i] > n
          OR (i > 1 AND meses[i] <= meses[i - 1]))
     AND (f = 'PERSONALIZADA'
-         OR meses = ARRAY(SELECT g::smallint FROM generate_series(1, n, visit_frequency_months(f)) g)),
+         OR meses = ARRAY(SELECT g::smallint FROM generate_series(1, n, public.visit_frequency_months(f)) g)),
     false)
 $$;
 
