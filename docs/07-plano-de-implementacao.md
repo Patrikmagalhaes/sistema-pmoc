@@ -215,10 +215,10 @@ Pedida pelo usuário em 09/12/2026, ainda antes do deploy (DEC-45, 00 §1.5): co
 
 | Entrega | Fonte |
 |---|---|
-| Documentação: DEC-45; RF-07.8, RF-07.9, RF-10.5, RF-11.2, RF-15.4; CA-07.8, CA-07.9, CA-10.3, CA-11.4, CA-11.5, CA-15.3; RN-198 a RN-203 e ajustes em RN-023 a RN-025, RN-032, RN-065; 03 `contract`, enum `visit_frequency`, `RECALCULO_VISITAS`, DM-25; 04 FL-06, TL-112, TL-120, E-06.11, E-06.12; glossário | 00 §1.5; 02 §11.5 |
+| Documentação: DEC-45; RF-07.8, RF-07.9, RF-10.5, RF-11.2, RF-15.4; CA-07.8 a CA-07.10, CA-10.3, CA-11.4, CA-11.5, CA-15.3; RN-198 a RN-203 e ajustes em RN-023 a RN-025, RN-032, RN-065; 03 `contract`, enum `visit_frequency`, `RECALCULO_VISITAS`, DM-25; 04 FL-06, TL-112, TL-120, E-06.11 a E-06.13; glossário | 00 §1.5; 02 §11.5 |
 | Migração 0028: colunas, funções `visit_frequency_months` e `contract_visit_months_ok`, `CHECK`, novo valor de `unscheduled_reason`; contratos existentes `MENSAL` com todos os meses; seed e fixtures com a frequência | 03 `contract`, DM-25 |
 | `buildSchedule` e `mesesPrevistos` recebem os meses de visita (RN-199); emissão, retrato da versão, ficha e recálculo passam a usá-los; aviso da RN-200 na aba Plano | RN-199, RN-200; 03 §5.5 |
-| TL-112: frequência e grade de meses; renovação (RN-202); datas em rascunho (RN-203); com PMOC emitido, prévia e recálculo na mesma transação com `RECALCULO_VISITAS` (RN-201) | FL-06; TL-112; E-06.11, E-06.12 |
+| TL-112: frequência e grade de meses; renovação (RN-202); datas em rascunho (RN-203); com PMOC emitido, meses até o corrente travados e prévia e recálculo na mesma transação com `RECALCULO_VISITAS` (RN-201) | FL-06; TL-112; E-06.11 a E-06.13 |
 | Testes: unitários do algoritmo (casos da RN-025 com `MENSAL`, CA-11.4, CA-11.5) e do aviso (RN-200); integração da migração e do `CHECK` (MG-04); recálculo com PMOC emitido (OK/NOK/PENDENTE e visita iniciada intactos, RN-201); renovação (CA-15.3); E2E do cadastro | MG-04; 05 §6.7 |
 
-**Pronto quando:** CA-07.8, CA-07.9, CA-10.3, CA-11.4, CA-11.5 e CA-15.3 passam; os testes atuais do cronograma (contratos `MENSAL`) passam sem mudança de resultado; a migração 0028 roda numa base nova e na demonstração local.
+**Pronto quando:** CA-07.8 a CA-07.10, CA-10.3, CA-11.4, CA-11.5 e CA-15.3 passam; os testes atuais do cronograma (contratos `MENSAL`) passam sem mudança de resultado; a migração 0028 roda numa base nova e na demonstração local.

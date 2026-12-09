@@ -317,7 +317,7 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   6. Índice de reajuste: `IGP-M`, `IPCA`, `INPC`, `Sem reajuste` ou `Percentual fixo`. Com `Percentual fixo`, o % é obrigatório; com os demais, não há %. O sistema só guarda o índice: não calcula nem aplica reajuste (DEC-43; RN-195).
   7. Valor, índice e % podem ser alterados a qualquer momento, inclusive com PMOC emitido, exceto em contrato `CANCELADO`; cada alteração fica na trilha de auditoria (RF-31). Só o ADM vê esses campos (RN-196).
   8. **Frequência de visitas** (obrigatória): `Mensal`, `Bimestral`, `Trimestral`, `Semestral`, `Anual` ou `Personalizada`, com a lista dos **meses de visita** (≥ 1 mês da vigência). As fixas preenchem os meses `1, 1+k, 1+2k, …`; `Personalizada` deixa o ADM marcar qualquer combinação de meses (DEC-45; RN-198).
-  9. Frequência e meses podem ser alterados enquanto o contrato está `A_INICIAR` ou `VIGENTE` e o PMOC não é `HISTORICO`. Com PMOC emitido, a alteração recalcula só os meses futuros (RN-201) e fica na trilha de auditoria (RF-31).
+  9. Frequência e meses podem ser alterados enquanto o contrato está `A_INICIAR` ou `VIGENTE` e o PMOC não é `HISTORICO`. Com PMOC emitido, os meses até o mês corrente ficam **travados** e a alteração recalcula só os meses futuros (RN-201); fica na trilha de auditoria (RF-31).
 - Critérios de aceite:
   - CA-07.1 Dado um local com contrato vigente até 30/07/2027, quando o ADM cria outro contrato começando em 01/06/2027, então o sistema rejeita por sobreposição.
   - CA-07.2 Dado um contrato sem ART, quando o ADM tenta salvá-lo, então o sistema bloqueia e informa o campo faltante (decisão B8). A checagem na emissão (RF-12, CA-12.1) permanece como garantia redundante.
@@ -328,6 +328,7 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   - CA-07.7 Dado um usuário `CLIENTE` ou `TECNICO`, então nenhuma tela, PDF ou resposta da API mostra valor, índice ou % do contrato (RN-196).
   - CA-07.8 Dado um contrato de 01/01/2027 a 31/12/2027 com frequência `Trimestral`, então os meses de visita são jan, abr, jul e out/2027; se o ADM muda para `Personalizada` e marca jan, fev, mar, mai, jul, set, nov e dez, então o sistema grava esses 8 meses (DEC-45).
   - CA-07.9 Dado um contrato `Personalizada` sem nenhum mês marcado, quando o ADM salva, então o sistema bloqueia e informa o campo (RN-198).
+  - CA-07.10 Dado um contrato de jan a dez/2027 `Mensal` com PMOC emitido, quando em 10/05/2027 o ADM escolhe `Bimestral`, então jan a mai continuam marcados e travados, os meses futuros ficam jul, set e nov, o contrato é gravado como `Personalizada` e nenhuma manutenção de jan a mai muda (RN-201).
 
 #### RF-08 – Tipos de equipamento e atividades (biblioteca)
 - **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-04, DEC-08, DEC-10, DEC-27, DEC-30

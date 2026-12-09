@@ -1,6 +1,6 @@
 # 04 – Fluxos e telas do Sistema PMOC
 
-> **Versão:** 1.3 – 09/12/2026 (frequência de visitas do contrato na TL-112 e no FL-06, E-06.11 e E-06.12, aviso na aba Plano da TL-120, DEC-45). Versão 1.2 – 06/12/2026 (valor e reajuste do contrato na TL-112 e no FL-06, E-06.8 a E-06.10, DEC-43; prompt da IA sem dados do local, DEC-44). Versão 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; telas da §4.5 detalhadas em AF-09)
+> **Versão:** 1.3 – 09/12/2026 (frequência de visitas do contrato na TL-112 e no FL-06, E-06.11 a E-06.13, aviso na aba Plano da TL-120, DEC-45). Versão 1.2 – 06/12/2026 (valor e reajuste do contrato na TL-112 e no FL-06, E-06.8 a E-06.10, DEC-43; prompt da IA sem dados do local, DEC-44). Versão 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; telas da §4.5 detalhadas em AF-09)
 > **Base:** `docs/00-escopo-prd.md` (RF-xx, RNF-xx, DEC-33 a DEC-45, P1–P7, Q1–Q9), `docs/02-regras-de-negocio.md` (RN-xxx, D-01 a D-08 com a opção **recomendada**) e `docs/03-modelo-de-dados.md` (tabelas, enums, DM-01 a DM-25 com o **padrão adotado**).
 > **Leitor principal:** IA de código. Cada fluxo tem ID `FL-xx`, cada tela `TL-xxx`, cada erro `E-xx.y` (erro `y` do fluxo `FL-xx`), cada decisão em aberto deste documento `DFT-xx` (§7). Use os IDs em componentes, testes e commits.
 > **Prioridade:** se este documento divergir dos docs 00, 02 ou 03, valem eles. Nada aqui altera uma `DEC`, `RN` ou `DM`.
@@ -297,7 +297,7 @@ Passos – cancelar:
 3. ADM: confirma. Sistema: `CANCELADO`, PMOC → `HISTORICO`, visitas futuras → `CANCELADA` com notificação (RN-102), ocorrências futuras sem registro → `NAO_PREVISTA` (`CONTRATO_CANCELADO`).
 
 Passos – mudar a frequência de visitas com PMOC emitido (DEC-45; RN-201):
-1. ADM: em TL-112, muda a frequência ou marca/desmarca meses e clica "Salvar".
+1. ADM: em TL-112, muda a frequência ou marca/desmarca meses futuros e clica "Salvar". Os meses até o mês corrente ficam travados (opção B, 09/12/2026); uma frequência fixa escolhida agora vale só para os meses futuros e, se o ano ficar misturado, a tela passa a mostrar "Personalizada" (RN-201).
 2. Sistema: pede a prévia ao servidor (nada é gravado) e mostra o diálogo de impacto igual ao do FL-09: "Recalcula só meses após {mm/aaaa}: {x} ocorrências entram, {y} saem. Registros OK/NOK e pendências não mudam.", as visitas a agendar criadas ou excluídas, as agendadas que serão canceladas (E-07.7), as iniciadas que não mudam (E-09.2) e "O PDF assinado não muda."; motivo opcional (UF-10).
 3. ADM: confirma. Sistema: grava o contrato e, na mesma transação, recalcula o cronograma (`RECALCULO_VISITAS`) e as visitas não iniciadas (RN-065). "Voltar" desfaz a escolha na tela. Sem mudança na frequência nem nos meses, "Salvar" grava direto, sem diálogo.
 
@@ -315,6 +315,7 @@ Passos – mudar a frequência de visitas com PMOC emitido (DEC-45; RN-201):
 | E-06.10 | Índice "Percentual fixo" sem %, ou % fora do limite | Erro no campo: "Informe o percentual de reajuste (maior que 0 e até 100)." [A VALIDAR: limites] | RN-195, CA-07.5 |
 | E-06.11 | Salvar sem frequência de visitas, ou "Personalizada" sem nenhum mês marcado | Erro no campo: "Marque ao menos um mês de visita." | RN-198, CA-07.9 |
 | E-06.12 | Mudar frequência ou meses com contrato `ENCERRADO`, ou PMOC `HISTORICO` | Frequência e grade somente leitura com dica "Frequência travada: o PMOC deste contrato é histórico." (ou "o contrato está encerrado.") | RN-201 exceção, RN-146 |
+| E-06.13 | Lista enviada muda mês até o mês corrente com PMOC emitido (tela desatualizada ou chamada direta) | Bloqueia: "Os meses até {mm/aaaa} já passaram e não podem mudar." | RN-201 |
 
 #### FL-07 – Equipamentos: criar, editar, inativar
 - **Perfil:** ADM · **RF:** RF-09 · **Telas:** TL-110 (aba Equipamentos), TL-111
@@ -1184,7 +1185,7 @@ Aba Contratos e PMOC: lista de contratos (início, fim, meses, ART, TH-revisão,
 | Índice de reajuste | seleção: "IGP-M", "IPCA", "INPC", "Sem reajuste", "Percentual fixo" | sim (DEC-43) | E-06.9; editável como o valor | `contract.adjustment_index` |
 | Percentual de reajuste | número com `%` (ex.: `5,00 %`) | só com "Percentual fixo" | > 0 e ≤ 100, até 2 casas (E-06.10); some e é limpo quando o índice muda para outro | `contract.adjustment_percent` |
 | Frequência de visitas | seleção: "Mensal", "Bimestral", "Trimestral", "Semestral", "Anual", "Personalizada" | sim (DEC-45) | E-06.11; escolher uma fixa refaz a grade (RN-198); somente leitura em E-06.12; na renovação vem do anterior (RN-202) | `contract.visit_frequency` |
-| Meses de visita | grade de caixas, uma por mês da vigência (`mm/aa`), agrupadas por ano, com o total "{n} visitas em {N} meses" | sim (≥ 1) | marcar ou desmarcar numa frequência fixa troca para "Personalizada" (RN-198); mudar as datas antes da emissão refaz a grade (RN-203); com PMOC emitido, salvar abre o diálogo de impacto (FL-06, RN-201) | `contract.visit_months` |
+| Meses de visita | grade de caixas, uma por mês da vigência (`mm/aa`), agrupadas por ano, com o total "{n} visitas em {N} meses" | sim (≥ 1) | marcar ou desmarcar numa frequência fixa troca para "Personalizada" (RN-198); mudar as datas antes da emissão refaz a grade (RN-203); com PMOC emitido, os meses até o corrente ficam travados (cadeado, dica "Mês já passado: não muda") e salvar abre o diálogo de impacto (FL-06, RN-201) | `contract.visit_months` |
 | Estado | somente leitura | — | RN-142 | `contract.status` |
 | Data de cancelamento / motivo | somente leitura, quando cancelado | — | — | `contract.cancelled_on`, `cancellation_reason` |
 
