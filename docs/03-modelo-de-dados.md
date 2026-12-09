@@ -1,7 +1,7 @@
 # 03 – Modelo de dados do Sistema PMOC
 
-> **Versão:** 1.3 – 06/12/2026 (`contract.total_value`, `adjustment_index`, `adjustment_percent` e enum `contract_adjustment_index`, DEC-43; DM-24). Versão 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; não há mais pendências PEND)
-> **Base:** `docs/00-escopo-prd.md` (RF/RNF/DEC-33 a DEC-44), `docs/02-regras-de-negocio.md` (RN-xxx, decisões D-01 a D-08 com a opção **recomendada**) e `pmoc/01-analise-pmocs-existentes.md` (DEC-01 a DEC-32, §9).
+> **Versão:** 1.4 – 09/12/2026 (`contract.visit_frequency` e `visit_months`, enum `visit_frequency`, `unscheduled_reason = RECALCULO_VISITAS`, função `contract_visit_months_ok`, DEC-45; DM-25). Versão 1.3 – 06/12/2026 (`contract.total_value`, `adjustment_index`, `adjustment_percent` e enum `contract_adjustment_index`, DEC-43; DM-24). Versão 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; não há mais pendências PEND)
+> **Base:** `docs/00-escopo-prd.md` (RF/RNF/DEC-33 a DEC-45), `docs/02-regras-de-negocio.md` (RN-xxx, decisões D-01 a D-08 com a opção **recomendada**) e `pmoc/01-analise-pmocs-existentes.md` (DEC-01 a DEC-32, §9).
 > **Banco:** PostgreSQL (versão mínima 16 [A VALIDAR]).
 > **Leitor principal:** IA de código. Nomes de tabelas e colunas em inglês `snake_case`. Valores de enum mantêm os nomes do doc 02 (português, maiúsculas).
 > **Decisões de modelagem:** `DM-xx`, listadas na §8. Cada uma é o padrão adotado até nova decisão.
@@ -219,6 +219,8 @@ Blocos: `[P]`, `[L]`.
 | `total_value` | `numeric(12,2)` | sim | Valor total do contrato em reais (DEC-43; RN-195). `NOT NULL`, `CHECK (total_value > 0)`. Só o ADM vê (RN-196). Migração 0026. |
 | `adjustment_index` | `text` enum `contract_adjustment_index` | sim | Índice de reajuste (DEC-43; RN-195). `NOT NULL`. Só guardado; o sistema não calcula reajuste. Só o ADM vê (RN-196). Migração 0026. |
 | `adjustment_percent` | `numeric(5,2)` | cond. | % de reajuste fixo. Obrigatório se `adjustment_index = 'PERCENTUAL_FIXO'` e `NULL` nos outros casos: `CHECK ((adjustment_index = 'PERCENTUAL_FIXO') = (adjustment_percent IS NOT NULL))`; `CHECK (adjustment_percent > 0 AND adjustment_percent <= 100)` [A VALIDAR: limites] (RN-195). Só o ADM vê (RN-196). Migração 0026. |
+| `visit_frequency` | `text` enum `visit_frequency` | sim | Frequência de visitas (DEC-45; RN-198). `NOT NULL`, sem valor padrão depois da migração 0028. Não é impressa no PDF do PMOC. |
+| `visit_months` | `smallint[]` | sim | Meses de visita, índices `1..month_count` do contrato, em ordem crescente e sem repetição (RN-198). `NOT NULL`, `CHECK (contract_visit_months_ok(visit_frequency, visit_months, month_count))` (§4.1). É o que o cronograma usa (RN-199); a frequência só diz como a lista foi montada. Migração 0028. |
 | `status` | `text` enum `contract_status` | sim | Derivado das datas pelo job diário, exceto `CANCELADO` (RN-142). |
 | `cancelled_on` | `date` | cond. | Obrigatório se `status = 'CANCELADO'`; `CHECK (cancelled_on BETWEEN start_date AND end_date)` (RN-144, D-08 a). |
 | `cancellation_reason` | `text` | cond. | Obrigatório se `status = 'CANCELADO'` (único motivo obrigatório entre agenda, correções e cancelamentos, decisão R2 2.5; a redefinição de segundo fator mantém motivo, RN-194). Só `A_INICIAR` ou `VIGENTE` pode ser cancelado (RN-144; decisão R2 2.6). |
@@ -232,6 +234,7 @@ Restrições:
 - Exclusão lógica só se o PMOC não existir ou estiver `RASCUNHO` (inferido).
 - `total_value` e `adjustment_index` são `NOT NULL` desde a migração 0026 (DM-24): não existe contrato sem valor, porque o valor é obrigatório no cadastro e a produção começa vazia (decisão do usuário em 06/12/2026). Nenhum valor padrão é inventado; a migração falha de propósito numa base que já tenha contratos (a base da demonstração local é recriada a partir das migrações e do seed).
 - Valor, índice e % ficam fora de toda consulta do portal do cliente e do app do técnico (RN-196): a RLS deixa o `CLIENTE` ler a linha de `contract` (vigência na TL-302), então o corte é na seleção de colunas do `repo.ts` e é coberto por teste de isolamento (CA-07.7).
+- `visit_frequency` e `visit_months` (migração 0028, DM-25): os contratos que já existem recebem `MENSAL` com todos os meses `1..month_count`, que dá **o mesmo cronograma de antes** (RN-199 com `MENSAL` = RN-023); depois disso as colunas ficam `NOT NULL` sem valor padrão. Como `month_count` é coluna gerada, o `CHECK` vale também quando as datas mudam antes da emissão (RN-203). Alteração com PMOC emitido: recálculo na mesma transação (RN-201), feito pela aplicação.
 
 ### 2.4 Biblioteca de tipos e atividades
 
@@ -834,11 +837,12 @@ Implementação: `text` + `CHECK` (DM-02). Ordem dos valores = ordem de exibiç�
 | `certificate_type` | `A1` (`A3` [A VALIDAR], P4) | `rt_certificate` | RNF-09 |
 | `contract_status` | `A_INICIAR` [A VALIDAR], `VIGENTE`, `ENCERRADO`, `CANCELADO` | `contract.status` | RN-142, D-08 a |
 | `contract_adjustment_index` | `IGP_M`, `IPCA`, `INPC`, `SEM_REAJUSTE`, `PERCENTUAL_FIXO` | `contract.adjustment_index` | DEC-43; RN-195 |
+| `visit_frequency` | `MENSAL`, `BIMESTRAL`, `TRIMESTRAL`, `SEMESTRAL`, `ANUAL`, `PERSONALIZADA` | `contract.visit_frequency` | DEC-45; RN-198 |
 | `pmoc_status` | `RASCUNHO`, `EMITIDO`, `ASSINADO_CLIENTE`, `HISTORICO` | `pmoc.status` | RF-12.7 |
 | `pmoc_version_status` | `AGUARDANDO_ASSINATURA`, `ASSINADO_CLIENTE`, `SUBSTITUIDA` | `pmoc_version.status` | (inferido) de RN-016; `SUBSTITUIDA` = trocada por nova versão sem ter sido assinada |
 | `rt_signature_method` | `AUTOMATICA_A1`, `UPLOAD_MANUAL` [A VALIDAR] | `pmoc_version` | RN-120, P4 |
 | `occurrence_status` | `NAO_PREVISTA`, `PREVISTA`, `PENDENTE`, `OK`, `NOK` | `occurrence.status` | RF-11.3 |
-| `unscheduled_reason` | `RECALCULO_PERIODICIDADE`, `ATIVIDADE_REMOVIDA_DO_PLANO`, `EQUIPAMENTO_INATIVADO`, `CONTRATO_CANCELADO`, `PENDENCIA_CANCELADA` (AF-02) | `occurrence.unscheduled_reason` | RN-032, RN-068, RN-144, RN-091 |
+| `unscheduled_reason` | `RECALCULO_PERIODICIDADE`, `ATIVIDADE_REMOVIDA_DO_PLANO`, `EQUIPAMENTO_INATIVADO`, `CONTRATO_CANCELADO`, `PENDENCIA_CANCELADA` (AF-02), `RECALCULO_VISITAS` (DEC-45, migração 0028) | `occurrence.unscheduled_reason` | RN-032, RN-068, RN-144, RN-091, RN-201 |
 | `record_result` | `OK`, `NOK` | `occurrence_record.result` | RN-081; `NOK` = atividade **não efetuada** (decisão F1; D-05); executada com problema = `OK` + `requires_corrective` (RN-193) |
 | `record_source` | `APP_TECNICO`, `PAINEL_ADM`, `RESOLUCAO_PENDENCIA` | `occurrence_record.source`, `visit.finalization_channel` (só os 2 primeiros) | RN-086, RN-090, RN-091 |
 | `visit_status` | `A_AGENDAR`, `AGENDADA`, `EM_ANDAMENTO`, `REGISTRADA`, `CANCELADA` | `visit.status` | RF-18.6 |
@@ -864,6 +868,8 @@ Implementação: `text` + `CHECK` (DM-02). Ordem dos valores = ordem de exibiç�
 | Valor | Cálculo | Origem |
 |---|---|---|
 | Intervalo `k` da periodicidade | `MM`=1, `MB`=2, `MT`=3, `MS`=6, `MA`=12. Função SQL imutável `periodicity_months(text) RETURNS smallint`. | RN-020 |
+| Intervalo da frequência de visitas | `MENSAL`=1, `BIMESTRAL`=2, `TRIMESTRAL`=3, `SEMESTRAL`=6, `ANUAL`=12, `PERSONALIZADA`=`NULL`. Função SQL imutável `visit_frequency_months(text) RETURNS smallint`. | RN-198 |
+| Meses de visita válidos | Função SQL imutável `contract_visit_months_ok(frequencia text, meses smallint[], n smallint) RETURNS boolean`: lista não vazia, sem `NULL`, em ordem estritamente crescente, todos entre 1 e `n`; com frequência fixa de intervalo `f`, igual a `1, 1+f, …` ≤ `n`. Usada no `CHECK` de `contract` (o `CHECK` não aceita subconsulta). | RN-198 |
 | Estado do certificado | `VENCIDO` se `valid_until < now()`; `A_VENCER` se `valid_until < now() + 30 dias`; senão `VALIDO`. | RN-153 |
 | Ø na ficha | Não existe linha em `occurrence` para o mês **ou** a linha tem `status = 'NAO_PREVISTA'`. | DM-04 |
 | Célula vazia na ficha | `status = 'PREVISTA'`. | RN-150 |
@@ -1033,7 +1039,8 @@ Requisitos: RF-31, RNF-06, RN-092, CA-10.2, CA-29.2, CA-31.1.
 |---|---|---|
 | RN-001 um PMOC por contrato | `UNIQUE pmoc.contract_id` | — |
 | RN-007 pré-condições de emissão | — | Serviço de emissão lista todos os faltantes |
-| RN-023 meses previstos | — | Função única `buildSchedule(contract, plan, equipments)`; resultado gravado em `occurrence` |
+| RN-023 / RN-199 meses previstos | — | Função única `buildSchedule(contract, plan, equipments)`, que recebe os meses de visita do contrato; resultado gravado em `occurrence` |
+| RN-198 meses de visita | `CHECK` com `contract_visit_months_ok` | Zod no formulário; mensagem E-06.11 |
 | RN-029 PREVISTA → PENDENTE | — | Job diário 00:05 `America/Sao_Paulo` (decisão C1): `UPDATE occurrence SET status='PENDENTE', pending_since=:hoje WHERE status='PREVISTA' AND due_date < :hoje` |
 | RN-041 grupo do tipo | FK composta | — |
 | RN-042 unidade × natureza | CHECK | — |
@@ -1208,6 +1215,8 @@ erDiagram
         numeric total_value
         text adjustment_index
         numeric adjustment_percent
+        text visit_frequency
+        smallint[] visit_months
         text status
     }
     pmoc {
@@ -1439,6 +1448,7 @@ Cada item já está aplicado no modelo acima com o **padrão adotado**. Responda
 | DM-22 | Reenvio offline | Tabela `idempotency_key` | Sem idempotência (depender só de `uuid` do cliente) | `uuid` evita duplicar inserção, mas não protege atualizações repetidas. |
 | DM-23 | Versão do PostgreSQL | 16 ou superior | 13 a 15 | Só usa recursos estáveis; confirmar com a hospedagem [A VALIDAR]. |
 | DM-24 | Valor e índice do contrato (DEC-43) | `NOT NULL` direto na migração 0026, sem valor padrão (decisão do usuário em 06/12/2026: não haverá contrato antigo sem valor; produção começa vazia) | Colunas que aceitam `NULL` + trigger, contraindo depois (MG-02) | Mais simples; a regra fica toda no banco. A base da demonstração local, que já tem contratos, é recriada. |
+| DM-25 | Meses de visita do contrato (DEC-45) | Coluna `contract.visit_months smallint[]` com `CHECK` por função imutável; contratos existentes viram `MENSAL` com todos os meses na migração 0028 | Tabela filha `contract_visit_month (contract_id, month_index)` | Lista curta (≤ `N` itens), lida e gravada sempre inteira com o contrato; a auditoria do `contract` já guarda a lista anterior e a nova numa linha só (CA-10.2); a validação fica toda no `CHECK`. `MENSAL` com todos os meses reproduz o cronograma de antes, então não é um valor inventado. |
 
 ### 8.2 Pontos herdados que mudam o modelo se a resposta for diferente
 

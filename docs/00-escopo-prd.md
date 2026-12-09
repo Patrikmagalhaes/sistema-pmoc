@@ -1,7 +1,7 @@
 # 00 – Escopo e PRD do Sistema PMOC
 
-> **Versão:** 1.3 – 06/12/2026 (DEC-43 e DEC-44, §1.4: valor e reajuste do contrato; fornecedor e modelo da IA). Versão 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; ordem de construção em `docs/07-plano-de-implementacao.md`). Neste documento, "Fase 2" quer dizer **depois do MVP**; as etapas de construção do MVP se chamam "Etapa" (doc 07).
-> **Base:** `pmoc/01-analise-pmocs-existentes.md` (decisões `DEC-01` a `DEC-32` e regras da §9) + respostas do usuário em 17/10/2026 (`DEC-33` a `DEC-42`, §1.3 deste documento) + respostas do usuário em 06/12/2026 (`DEC-43` e `DEC-44`, §1.4).
+> **Versão:** 1.4 – 09/12/2026 (DEC-45, §1.5: frequência de visitas do contrato; RF-07, RF-10, RF-11 e RF-15). Versão 1.3 – 06/12/2026 (DEC-43 e DEC-44, §1.4: valor e reajuste do contrato; fornecedor e modelo da IA). Versão 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; ordem de construção em `docs/07-plano-de-implementacao.md`). Neste documento, "Fase 2" quer dizer **depois do MVP**; as etapas de construção do MVP se chamam "Etapa" (doc 07).
+> **Base:** `pmoc/01-analise-pmocs-existentes.md` (decisões `DEC-01` a `DEC-32` e regras da §9) + respostas do usuário em 17/10/2026 (`DEC-33` a `DEC-42`, §1.3 deste documento) + respostas do usuário em 06/12/2026 (`DEC-43` e `DEC-44`, §1.4) + resposta do usuário em 09/12/2026 (`DEC-45`, §1.5).
 > **Leitor principal:** IA de código. Cada requisito tem ID único; use os IDs em commits, testes e tarefas.
 
 ## Convenções
@@ -67,6 +67,12 @@ Construir um sistema próprio, de empresa única, que permita **completar o cicl
 |---|---|---|
 | DEC-43 | Valor e reajuste do contrato | O contrato passa a ter **valor total** (obrigatório) e **índice de reajuste**: `IGP-M`, `IPCA`, `INPC`, `Sem reajuste` ou `Percentual fixo`; com percentual fixo, informa-se o %. São **só dados cadastrais**: o sistema guarda, não calcula reajuste nem cobra. Podem ser alterados a qualquer momento, exceto em contrato `CANCELADO`. Na renovação, o contrato novo vem com valor, índice e % do anterior, e o ADM pode mudar antes de salvar. **Só o ADM vê**; não aparecem no portal do cliente, no app do técnico nem no PDF do PMOC. Sem data-base de reajuste: o índice só é usado no cadastro e na renovação. Emenda o item "Financeiro" da §9. |
 | DEC-44 | IA do relatório | Fornecedor **Anthropic**, modelo **Claude Sonnet 5.5** (`claude-sonnet-5-5`): melhor que o Haiku, mais barato que o Opus. Limites da 06 SEG-65 mantidos (3 por versão, 30 por dia). Teto de gasto na Anthropic: **US$ 20/mês**, alerta em 75% (06 FIN-12). No prompt vai **só o necessário** para o texto: equipamentos, atividades, resultados, medições, "requer corretiva", observações e legendas; **sem** nome do cliente, nome, endereço, cidade ou UF do local, nem nome de pessoas. O usuário **assume por escrito** a transferência internacional dos dados da visita para a Anthropic (fecha 05 ARQ-12), nessa condição. |
+
+### 1.5 Decisões de 09/12/2026 (frequência de visitas do contrato, Etapa 11)
+
+| ID | Tema | Decisão |
+|---|---|---|
+| DEC-45 | Frequência de visitas do contrato | O contrato passa a ter **frequência de visitas**: `Mensal`, `Bimestral`, `Trimestral`, `Semestral`, `Anual` ou `Personalizada`, e a lista dos **meses de visita** dentro da vigência. As frequências fixas preenchem os meses a partir do mês 1 (como DEC-05); `Personalizada` deixa o ADM marcar **qualquer combinação** de meses (ex.: mensal no verão e bimestral no resto do ano, ou qualquer outra). A periodicidade continua **por atividade** (DEC-04, DEC-07); a atividade fica prevista no **primeiro mês de visita em que vence**. Contrato mensal dá o mesmo cronograma de antes. Atividade mais frequente que as visitas (ex.: `MM` em contrato bimestral) **só gera aviso**: o ADM ajusta a periodicidade no plano se quiser. Mudar a frequência ou os meses com PMOC emitido recalcula **só os meses futuros**, como a mudança de periodicidade (RN-015, RN-032); o que já foi feito não muda. Na renovação, frequência e meses vêm do contrato anterior pelo mês do calendário. O **layout do PDF do PMOC não muda** (a frequência não é impressa); os meses sem previsão já aparecem como Ø nas fichas. Emenda DEC-05. |
 
 ---
 
@@ -138,6 +144,7 @@ Legenda: ✅ permitido · 👁 só leitura · ❌ proibido · "próprias" = visi
 | Tipo de equipamento | Ex.: Split, Splitão, VRF Evaporador. Tem sigla (usada na TAG) e lista de atividades padrão (DEC-08). |
 | Atividade | Item do checklist de um tipo. Natureza: **verificação** (OK/NOK) ou **medição** (OK/NOK + valor numérico com unidade) (DEC-10, DEC-30). Só título, sem procedimento (DEC-27). |
 | Periodicidade | `MM` mensal, `MB` bimestral, `MT` trimestral, `MS` semestral, `MA` anual (DEC-04). |
+| Frequência de visitas | Meses da vigência em que o contrato prevê visita: mensal, bimestral, trimestral, semestral, anual ou personalizada (meses escolhidos). As atividades só são previstas nesses meses (DEC-45). |
 | Ocorrência | Combinação equipamento × atividade × mês do contrato. Estados na §9.4 da análise. |
 | Visita | Ida do técnico ao local em uma data, para executar ocorrências de um mês de referência. |
 | Mês de referência | Mês do contrato (mês 1, 2, …) cujas ocorrências a visita cobre. |
@@ -300,7 +307,7 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   - CA-06.2 Dado um local com equipamentos, quando o ADM tenta mudar o código, então o sistema não permite.
 
 #### RF-07 – Contratos
-- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-02, DEC-03, DEC-06, DEC-15, DEC-21, DEC-28, DEC-43
+- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-02, DEC-03, DEC-06, DEC-15, DEC-21, DEC-28, DEC-43, DEC-45
 - Regras:
   1. Um contrato pertence a um local. Um local tem **no máximo um contrato vigente** (períodos não podem se sobrepor).
   2. Obrigatórios ao salvar: data de início, data de fim (fim > início), nº de ART (decisão B8), **valor total** (maior que zero) e **índice de reajuste** (DEC-43).
@@ -309,6 +316,8 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   5. Estados: `A_INICIAR` (início futuro), `VIGENTE`, `ENCERRADO` (data de fim passou) e `CANCELADO` (decisão A6; D-08). Só contrato `A_INICIAR` ou `VIGENTE` pode ser cancelado; `ENCERRADO` e `CANCELADO` não (decisão R2 2.6).
   6. Índice de reajuste: `IGP-M`, `IPCA`, `INPC`, `Sem reajuste` ou `Percentual fixo`. Com `Percentual fixo`, o % é obrigatório; com os demais, não há %. O sistema só guarda o índice: não calcula nem aplica reajuste (DEC-43; RN-195).
   7. Valor, índice e % podem ser alterados a qualquer momento, inclusive com PMOC emitido, exceto em contrato `CANCELADO`; cada alteração fica na trilha de auditoria (RF-31). Só o ADM vê esses campos (RN-196).
+  8. **Frequência de visitas** (obrigatória): `Mensal`, `Bimestral`, `Trimestral`, `Semestral`, `Anual` ou `Personalizada`, com a lista dos **meses de visita** (≥ 1 mês da vigência). As fixas preenchem os meses `1, 1+k, 1+2k, …`; `Personalizada` deixa o ADM marcar qualquer combinação de meses (DEC-45; RN-198).
+  9. Frequência e meses podem ser alterados enquanto o contrato está `A_INICIAR` ou `VIGENTE` e o PMOC não é `HISTORICO`. Com PMOC emitido, a alteração recalcula só os meses futuros (RN-201) e fica na trilha de auditoria (RF-31).
 - Critérios de aceite:
   - CA-07.1 Dado um local com contrato vigente até 30/07/2027, quando o ADM cria outro contrato começando em 01/06/2027, então o sistema rejeita por sobreposição.
   - CA-07.2 Dado um contrato sem ART, quando o ADM tenta salvá-lo, então o sistema bloqueia e informa o campo faltante (decisão B8). A checagem na emissão (RF-12, CA-12.1) permanece como garantia redundante.
@@ -317,6 +326,8 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   - CA-07.5 Dado o índice `Percentual fixo` sem %, quando o ADM salva, então o sistema bloqueia; dado o índice `IPCA`, então o campo % não aparece e nada é gravado nele.
   - CA-07.6 Dado um contrato com PMOC emitido, quando o ADM muda o % fixo de 5,00 para 6,50, então o sistema grava e a trilha de auditoria mostra o valor antigo e o novo.
   - CA-07.7 Dado um usuário `CLIENTE` ou `TECNICO`, então nenhuma tela, PDF ou resposta da API mostra valor, índice ou % do contrato (RN-196).
+  - CA-07.8 Dado um contrato de 01/01/2027 a 31/12/2027 com frequência `Trimestral`, então os meses de visita são jan, abr, jul e out/2027; se o ADM muda para `Personalizada` e marca jan, fev, mar, mai, jul, set, nov e dez, então o sistema grava esses 8 meses (DEC-45).
+  - CA-07.9 Dado um contrato `Personalizada` sem nenhum mês marcado, quando o ADM salva, então o sistema bloqueia e informa o campo (RN-198).
 
 #### RF-08 – Tipos de equipamento e atividades (biblioteca)
 - **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-04, DEC-08, DEC-10, DEC-27, DEC-30
@@ -349,21 +360,23 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
 ### 7.3 PMOC e cronograma
 
 #### RF-10 – Plano de manutenção do PMOC
-- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-07, §9.2, §9.3
+- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-07, DEC-45, §9.2, §9.3
 - Regras:
   1. Ao criar o PMOC de um contrato, o sistema copia, para cada tipo de equipamento presente no local, as atividades ativas da biblioteca com a periodicidade padrão.
   2. ADM pode alterar a periodicidade de cada atividade **neste PMOC** (vale para todos os equipamentos daquele tipo no PMOC). Só ADM (DEC-07).
   3. ADM pode remover ou incluir atividade no plano deste PMOC [A VALIDAR].
   4. Alteração de periodicidade **depois** da emissão: recalcula só ocorrências futuras sem registro; ocorrências com registro (OK/NOK) não mudam (inferido). Fica registrada na auditoria.
+  5. Atividade mais frequente que as visitas do contrato (RF-07.8) mostra um **aviso** na aba Plano; o sistema não bloqueia nem muda a periodicidade (DEC-45; RN-200).
 - Critérios de aceite:
   - CA-10.1 Dado a biblioteca com "Tensão" = MS para Split, quando o ADM muda para MM no PMOC do local X, então só o PMOC do local X usa MM.
   - CA-10.2 Dado uma alteração de periodicidade, então a auditoria guarda usuário, data/hora, valor anterior e novo.
+  - CA-10.3 Dado um contrato `Bimestral` e a atividade "Limpeza dos filtros" em `MM`, então a aba Plano mostra o aviso de RN-200 ao lado da periodicidade e o PMOC pode ser emitido normalmente.
 
 #### RF-11 – Cronograma de ocorrências e estados
-- **Perfil:** Sistema · **Fase:** MVP · **Origem:** DEC-05, DEC-12, DEC-22, DEC-25, §9.3, §9.4
+- **Perfil:** Sistema · **Fase:** MVP · **Origem:** DEC-05, DEC-12, DEC-22, DEC-25, DEC-45, §9.3, §9.4
 - Regras:
   1. Mês 1 = mês de calendário da data de início do contrato. O cronograma cobre **toda a duração do contrato** (DEC-22).
-  2. Intervalo `k`: MM=1, MB=2, MT=3, MS=6, MA=12. Ocorrência prevista nos meses `1, 1+k, 1+2k, …` dentro do contrato.
+  2. Intervalo `k`: MM=1, MB=2, MT=3, MS=6, MA=12. A ocorrência só é prevista em **mês de visita** do contrato (RF-07.8): no primeiro mês de visita a partir do mês 1 e, depois de cada mês previsto `p`, no primeiro mês de visita ≥ `p + k` (DEC-45; RN-199). Com frequência `Mensal`, isso dá os meses `1, 1+k, 1+2k, …`, como antes.
   3. Estados: `NAO_PREVISTA` (Ø), `PREVISTA`, `PENDENTE`, `OK`, `NOK`.
   4. `PREVISTA` → `PENDENTE` automaticamente no **dia seguinte ao último dia do mês previsto**, se não houver registro (DEC-25). Fuso: RNF-12.
   5. `PENDENTE` **nunca** vira `NOK` automaticamente (DEC-12).
@@ -372,6 +385,8 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
 - Critérios de aceite:
   - CA-11.1 Dado contrato de 14/08/2026 a 30/07/2027 e atividade MS, então ela é prevista nos meses 1 (ago/26) e 7 (fev/27).
   - CA-11.2 Dado contrato de 18 meses e atividade MA, então ela é prevista nos meses 1 e 13.
+  - CA-11.4 Dado contrato de 12 meses `Personalizada` com visitas nos meses 1, 2, 3, 5, 7, 9, 11 e 12, então a atividade `MB` é prevista nos meses 1, 3, 5, 7, 9 e 11, a `MT` nos meses 1, 5, 9 e 12 e a `MM` nos 8 meses de visita (RN-199).
+  - CA-11.5 Dado contrato de 12 meses `Bimestral`, então a atividade `MM` é prevista nos meses 1, 3, 5, 7, 9 e 11, e nenhum mês sem visita tem ocorrência prevista (RN-199).
   - CA-11.3 Dado ocorrência prevista em set/2026 sem registro, então em 01/10/2026 ela está `PENDENTE`, e em nenhum momento vira `NOK` sem ação do ADM.
   - CA-11.4 Dado registro NOK sem observação, então o sistema rejeita.
 
@@ -412,15 +427,17 @@ Formato: **Perfil** · **Fase** · **Origem**, seguido de regras e critérios de
   - CA-14.2 Dado um PMOC já assinado, quando outro usuário do cliente abre, então vê quem assinou e não há botão de assinar.
 
 #### RF-15 – Renovação e histórico de PMOC
-- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-06
+- **Perfil:** ADM · **Fase:** MVP · **Origem:** DEC-06, DEC-43, DEC-45
 - Regras:
   1. Novo contrato do mesmo local → novo PMOC. O PMOC anterior vira `HISTORICO` (somente leitura, continua disponível para download) **imediatamente após o ADM acionar "Confirmar renovação"** (decisões C10 e R2 2.1 c; RN-192). As visitas restantes do contrato anterior continuam válidas, com o cronograma existente (R2 2.1 x). Salvar o contrato novo ou emitir o PMOC novo não confirma a renovação.
   1a. PMOC em `RASCUNHO` de contrato cancelado ou encerrado também vira `HISTORICO` (decisão A5); esse histórico nunca foi emitido e **não** aparece para cliente nem técnico (R2 2.4; RN-147).
   2. O novo PMOC pode copiar plano e periodicidades do anterior como ponto de partida (RN-004; confirmado pelo usuário em 26/11/2026: a opção precisa existir para a renovação não exigir refazer o plano). Os equipamentos não são copiados porque pertencem ao local (RF-09) e continuam nele; o cronograma do PMOC novo é gerado na emissão a partir do plano copiado.
   3. O contrato novo da renovação abre com valor total, índice de reajuste e % do contrato anterior já preenchidos; o ADM pode mudar qualquer um deles antes de salvar (DEC-43; RN-197).
+  4. O contrato novo da renovação abre também com a frequência de visitas do anterior; com `Personalizada`, os meses de visita vêm **pelo mês do calendário** (ex.: quem tinha visita em jan, fev e mar continua com jan, fev e mar). O ADM pode mudar antes de salvar (DEC-45; RN-202).
 - Critérios de aceite:
   - CA-15.1 Dado um local com 2 contratos sucessivos, então o cliente vê os 2 PMOCs, o mais antigo marcado como histórico.
   - CA-15.2 Dado um contrato de R$ 12.000,00 com `Percentual fixo` de 5,00%, quando o ADM clica "Renovar", então o formulário do contrato novo abre com R$ 12.000,00, `Percentual fixo` e 5,00%; se o ADM muda para R$ 12.600,00 e `IPCA` e salva, então o contrato novo grava esses valores e o anterior não muda.
+  - CA-15.3 Dado um contrato de jan a dez/2027 `Personalizada` com visitas em jan, fev, mar, mai, jul, set, nov e dez, quando o ADM clica "Renovar" e o contrato novo vai de jan a dez/2028, então o formulário abre `Personalizada` com jan, fev, mar, mai, jul, set, nov e dez/2028 marcados (RN-202).
 
 #### RF-16 – Ficha histórico atualizada
 - **Perfil:** ADM, CLIENTE · **Fase:** MVP · **Origem:** DEC-12, DEC-20, §9.7

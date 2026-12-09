@@ -1,6 +1,6 @@
 # 07 – Plano de implementação do MVP (Etapas)
 
-> **Versão:** 1.1 – 06/12/2026 (Etapa 11, ajustes antes do deploy: DEC-43 e DEC-44). Versão 1.0 – 27/10/2026 (decisão AF-07 da auditoria final, `docs/auditoria-final.md` §5)
+> **Versão:** 1.2 – 09/12/2026 (Etapa 11, parte 11.4: frequência de visitas do contrato, DEC-45). Versão 1.1 – 06/12/2026 (Etapa 11, ajustes antes do deploy: DEC-43 e DEC-44). Versão 1.0 – 27/10/2026 (decisão AF-07 da auditoria final, `docs/auditoria-final.md` §5)
 > **Base:** docs 00 a 06, glossário e CLAUDE.md. Este documento **não** cria regra nem requisito: só define a ordem de construção, o que cada etapa entrega e quando ela está pronta.
 > **Leitor principal:** IA de código. Cite a etapa em tarefas e commits (ex.: `feat(acesso): Etapa 2 – RF-01 login`).
 
@@ -172,7 +172,7 @@
 
 ## Etapa 11 – Ajustes antes do deploy (06/12/2026)
 
-Pedida pelo usuário em 06/12/2026, depois da Etapa 10 e **antes do deploy de produção**: o deploy só acontece depois desta etapa. **Hospedagem reaberta:** em 06/12/2026 o usuário disse que **não vai usar a Vercel** e ainda vai decidir o provedor (05 ADR-02 suspenso). Nada nesta etapa depende do provedor; não criar código novo que dependa só da Vercel. Três partes, nesta ordem: 11.1 só documentação; 11.2 e 11.3 podem correr juntas, cada uma na sua branch curta (`etapa-11-contrato-valor` e `etapa-11-ia-sonnet`).
+Pedida pelo usuário em 06/12/2026, depois da Etapa 10 e **antes do deploy de produção**: o deploy só acontece depois desta etapa. **Hospedagem reaberta:** em 06/12/2026 o usuário disse que **não vai usar a Vercel** e ainda vai decidir o provedor (05 ADR-02 suspenso). Nada nesta etapa depende do provedor; não criar código novo que dependa só da Vercel. Três partes, nesta ordem: 11.1 só documentação; 11.2 e 11.3 podem correr juntas, cada uma na sua branch curta (`etapa-11-contrato-valor` e `etapa-11-ia-sonnet`). Em 09/12/2026 entrou a parte 11.4 (frequência de visitas do contrato, DEC-45), também antes do deploy.
 
 ### 11.1 Documentação (feita em 06/12/2026)
 
@@ -208,3 +208,17 @@ Pedida pelo usuário em 06/12/2026, depois da Etapa 10 e **antes do deploy de pr
 | Do lado do usuário: conta e MFA na Anthropic (SEG-73), teto de US$ 20/mês com alerta em 75% (FIN-12), chave só no `.env` local e nas variáveis de ambiente do provedor de hospedagem, ainda a decidir (05 §3.13); conferir o DPA (LG-40) | 06 FIN-12, SEG-73, LG-40 |
 
 **Pronto quando:** CA-24.1 e CA-24.2 passam com a IA simulada; o teste real autorizado gera texto com `ai_model = claude-sonnet-5-5` e `ai_prompt_version = relatorio-v2`; com a chave ausente, o texto manual continua funcionando (RNF-10.4).
+
+### 11.4 Frequência de visitas do contrato (09/12/2026)
+
+Pedida pelo usuário em 09/12/2026, ainda antes do deploy (DEC-45, 00 §1.5): contratos mensais, bimestrais, trimestrais, semestrais, anuais ou personalizados (qualquer combinação de meses). Branch curta `etapa-11-frequencia-visitas`. Sem spike: usa o recálculo que já existe (Etapa 4, parte 8).
+
+| Entrega | Fonte |
+|---|---|
+| Documentação: DEC-45; RF-07.8, RF-07.9, RF-10.5, RF-11.2, RF-15.4; CA-07.8, CA-07.9, CA-10.3, CA-11.4, CA-11.5, CA-15.3; RN-198 a RN-203 e ajustes em RN-023 a RN-025, RN-032, RN-065; 03 `contract`, enum `visit_frequency`, `RECALCULO_VISITAS`, DM-25; 04 FL-06, TL-112, TL-120, E-06.11, E-06.12; glossário | 00 §1.5; 02 §11.5 |
+| Migração 0028: colunas, funções `visit_frequency_months` e `contract_visit_months_ok`, `CHECK`, novo valor de `unscheduled_reason`; contratos existentes `MENSAL` com todos os meses; seed e fixtures com a frequência | 03 `contract`, DM-25 |
+| `buildSchedule` e `mesesPrevistos` recebem os meses de visita (RN-199); emissão, retrato da versão, ficha e recálculo passam a usá-los; aviso da RN-200 na aba Plano | RN-199, RN-200; 03 §5.5 |
+| TL-112: frequência e grade de meses; renovação (RN-202); datas em rascunho (RN-203); com PMOC emitido, prévia e recálculo na mesma transação com `RECALCULO_VISITAS` (RN-201) | FL-06; TL-112; E-06.11, E-06.12 |
+| Testes: unitários do algoritmo (casos da RN-025 com `MENSAL`, CA-11.4, CA-11.5) e do aviso (RN-200); integração da migração e do `CHECK` (MG-04); recálculo com PMOC emitido (OK/NOK/PENDENTE e visita iniciada intactos, RN-201); renovação (CA-15.3); E2E do cadastro | MG-04; 05 §6.7 |
+
+**Pronto quando:** CA-07.8, CA-07.9, CA-10.3, CA-11.4, CA-11.5 e CA-15.3 passam; os testes atuais do cronograma (contratos `MENSAL`) passam sem mudança de resultado; a migração 0028 roda numa base nova e na demonstração local.

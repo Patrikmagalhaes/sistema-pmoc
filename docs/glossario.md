@@ -1,6 +1,6 @@
 # Glossário do Sistema PMOC
 
-> **Versão:** 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20; fim dos IDs `PEND`; termos "Etapa" e "Fase 2")
+> **Versão:** 1.3 – 09/12/2026 (Frequência de visitas, DEC-45). Versão 1.2 – 27/10/2026 (decisões da auditoria final AF-01 a AF-20; fim dos IDs `PEND`; termos "Etapa" e "Fase 2")
 > **Base:** `pmoc/01-analise-pmocs-existentes.md`, `docs/00-escopo-prd.md`, `docs/02-regras-de-negocio.md`, `docs/03-modelo-de-dados.md`, `docs/04-fluxos-e-telas.md`.
 > **Leitor principal:** IA de código. Use o termo exatamente como está aqui em nomes de tela, mensagens e testes. Em caso de divergência, valem os docs de origem citados na coluna Fonte.
 
@@ -21,7 +21,7 @@
 | Prefixo | Significado | Onde é definido |
 |---|---|---|
 | `A`, `B`, `C`, `D` + nº (ex.: `A8`, `B12`) | Ambiguidade, dado inválido, erro do Anexo 1 e dado ausente encontrados nos PDFs antigos | Análise §7 |
-| `DEC-xx` | Decisão do usuário (não alterar sem nova decisão) | Análise §8 (DEC-01 a 32); PRD §1.3 (DEC-33 a 42); PRD §1.4 (DEC-43 e 44, 06/12/2026) |
+| `DEC-xx` | Decisão do usuário (não alterar sem nova decisão) | Análise §8 (DEC-01 a 32); PRD §1.3 (DEC-33 a 42); PRD §1.4 (DEC-43 e 44, 06/12/2026); PRD §1.5 (DEC-45, 09/12/2026) |
 | `P1`–`P7`, `Q1`–`Q9` | Pendências e perguntas abertas | Análise §10; PRD §10 |
 | `RF-xx`, `CA-xx.y` | Requisito funcional e seu critério de aceite | PRD §7 |
 | `RNF-xx` | Requisito não funcional | PRD §8 |
@@ -96,7 +96,7 @@
 | Compressor | Componente que comprime o fluido refrigerante e o faz circular no ciclo de refrigeração. | Título de atividade ("Verificação do funcionamento do compressor"). | Conhecimento técnico; análise §4.4 |
 | Comprovante de visita | Documento da visita assinado no local por um responsável presente (não precisa ser usuário). Não é o relatório da visita e não substitui a assinatura dele. Decisão A3 a, 21/10/2026. | RN-189; 05 §6.9; conteúdo mínimo: nome digitado, imagem da assinatura, data/hora e hash (decisão R2 2.9 a); tabela `visit_receipt` e tela TL-206; funciona sem internet (AF-10). | Decisão A3; doc 05 |
 | Condensadora (condensador) | Unidade (geralmente externa) que rejeita para o ambiente o calor retirado pelo evaporador. | Tipo "VRF Condensador", grupo "Condensadora"; títulos de atividade ("Limpeza condensador"). | Conhecimento técnico; análise §3.3, §4.2 |
-| Contrato | Vínculo da empresa executora com **um** local, com data de início, data de fim, nº de ART, valor total e índice de reajuste. Define a vigência do PMOC. | `contract`; `contract_status` = `A_INICIAR` (decisão A6), `VIGENTE`, `ENCERRADO`, `CANCELADO`; TL-112; FL-06. | DEC-03; DEC-06; DEC-43; RF-07; RN-142 |
+| Contrato | Vínculo da empresa executora com **um** local, com data de início, data de fim, nº de ART, valor total, índice de reajuste e frequência de visitas. Define a vigência do PMOC. | `contract`; `contract_status` = `A_INICIAR` (decisão A6), `VIGENTE`, `ENCERRADO`, `CANCELADO`; TL-112; FL-06. | DEC-03; DEC-06; DEC-43; DEC-45; RF-07; RN-142 |
 | Corrente (elétrica) | Intensidade de corrente consumida pelo equipamento, em ampères (A). | Atividade de natureza `MEDICAO` com unidade `A`; valor em `occurrence_record.measured_value`. | Conhecimento técnico; DEC-10; RF-08.2 |
 | CPF | Cadastro de Pessoas Físicas. | Não aceito como documento do cliente (DEC-17, CA-05.2). | DEC-17 |
 | CREA | Conselho Regional de Engenharia e Agronomia, onde a empresa e o profissional são registrados. | `executor_company.crea_registration`. | Conhecimento técnico; análise §2.1 |
@@ -137,6 +137,7 @@
 | Fixo / Modular | Grupo do tipo Splitão nos PDFs. Significado exato [A VALIDAR]. | Valor de `equipment_group.name`. | Análise §3.3 |
 | Fluido refrigerante (gás refrigerante) | Substância que circula no ciclo de refrigeração, absorvendo e rejeitando calor. | Só em títulos de atividade ("Verificação de vazamento de gás refrigerante"). O modelo **não** tem campo de fluido do equipamento. | Conhecimento técnico; análise §3.2 |
 | Foto | Imagem tirada pelo técnico, por equipamento (e opcionalmente por atividade), com data de captura e legenda. | `photo` + `stored_file` (`file_kind = 'FOTO'`); até 10 por equipamento na visita (decisão D4, R2 2.7 x). | DEC-09; RF-21.5; RNF-11; RN-185 |
+| Frequência de visitas | Meses da vigência em que o contrato prevê visita: mensal, bimestral, trimestral, semestral, anual ou personalizada (o ADM marca os meses). As atividades só ficam previstas em mês de visita, no primeiro em que vencem. Não é impressa no PDF do PMOC. | `contract.visit_frequency` (`MENSAL`, `BIMESTRAL`, `TRIMESTRAL`, `SEMESTRAL`, `ANUAL`, `PERSONALIZADA`); `contract.visit_months`; TL-112. | DEC-45; RF-07.8; RN-198 a RN-203 |
 | Frigus | Software usado hoje para gerar o PMOC. Será substituído por este sistema. | Não aparece. Logo do rodapé passa a ser a do sistema novo (DEC-32). Migração de dados: Q8 (não no MVP). | DEC-01; DEC-32 |
 | Fuso de negócio | Fuso usado para datas de negócio (mês previsto, Pendente, "hoje"). | `America/Sao_Paulo`; datas `date`, timestamps em UTC. | RNF-12 |
 
@@ -220,7 +221,7 @@
 | Pendência | Termo amplo: ocorrência pendente **ou** documento (PMOC, relatório) aguardando assinatura. | Itens do painel TL-100. | PRD §4; RF-28 |
 | Pendente | Ocorrência prevista sem registro no dia seguinte ao fim do mês previsto. Nunca vira NOK sozinha; o ADM resolve. | `occurrence_status = 'PENDENTE'`, `pending_since`; job diário (RN-029); TL-134 "Resolver pendências"; ação "Incluir pendências" em TL-131. | DEC-12; DEC-25; RN-029; RN-030 |
 | Perfil | Papel do usuário no sistema. Cada usuário tem exatamente um. | Enum `user_role` = `ADM`, `TECNICO`, `CLIENTE`. RT não é perfil. | PRD §3.1 |
-| Periodicidade | Frequência com que uma atividade deve ser feita. Padrão na biblioteca, ajustável por PMOC só pelo ADM, vale para todos os equipamentos do tipo no PMOC. | `activity_template.default_periodicity`; `pmoc_activity.periodicity`; mudança vai para `audit_log`. | DEC-04; DEC-07; RN-026 |
+| Periodicidade | Frequência com que uma atividade deve ser feita. Padrão na biblioteca, ajustável por PMOC só pelo ADM, vale para todos os equipamentos do tipo no PMOC. Só é prevista em mês de visita do contrato (ver Frequência de visitas). | `activity_template.default_periodicity`; `pmoc_activity.periodicity`; mudança vai para `audit_log`. | DEC-04; DEC-07; DEC-45; RN-026; RN-199 |
 | Piso-Teto | Grupo de split com evaporadora aparente, instalada no piso ou no teto. | Valor de `equipment_group.name` (tipo Split). | Conhecimento técnico; análise §3.3 |
 | Plano do PMOC | Lista de atividades e periodicidades que vale para um PMOC, copiada da biblioteca na criação. | `pmoc_activity`; TL-120. Incluir ou remover atividade do plano: [A VALIDAR] (RF-10.3). | RF-10; RN-002 |
 | PMOC | Plano de Manutenção, Operação e Controle do sistema de climatização. Um por contrato, com versões. | `pmoc`; `pmoc_status` = `RASCUNHO`, `EMITIDO`, `ASSINADO_CLIENTE`, `HISTORICO`; TL-120 (ADM), TL-302 e TL-303 (cliente). | DEC-06; D-02 a; RF-12; RN-001 |

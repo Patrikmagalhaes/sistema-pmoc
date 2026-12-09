@@ -1,7 +1,7 @@
 # 04 – Fluxos e telas do Sistema PMOC
 
-> **Versão:** 1.2 – 06/12/2026 (valor e reajuste do contrato na TL-112 e no FL-06, E-06.8 a E-06.10, DEC-43; prompt da IA sem dados do local, DEC-44). Versão 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; telas da §4.5 detalhadas em AF-09)
-> **Base:** `docs/00-escopo-prd.md` (RF-xx, RNF-xx, DEC-33 a DEC-44, P1–P7, Q1–Q9), `docs/02-regras-de-negocio.md` (RN-xxx, D-01 a D-08 com a opção **recomendada**) e `docs/03-modelo-de-dados.md` (tabelas, enums, DM-01 a DM-24 com o **padrão adotado**).
+> **Versão:** 1.3 – 09/12/2026 (frequência de visitas do contrato na TL-112 e no FL-06, E-06.11 e E-06.12, aviso na aba Plano da TL-120, DEC-45). Versão 1.2 – 06/12/2026 (valor e reajuste do contrato na TL-112 e no FL-06, E-06.8 a E-06.10, DEC-43; prompt da IA sem dados do local, DEC-44). Versão 1.1 – 27/10/2026 (decisões de 21/10/2026 e da auditoria final AF-01 a AF-20 incorporadas: `docs/auditoria-final.md` §5; telas da §4.5 detalhadas em AF-09)
+> **Base:** `docs/00-escopo-prd.md` (RF-xx, RNF-xx, DEC-33 a DEC-45, P1–P7, Q1–Q9), `docs/02-regras-de-negocio.md` (RN-xxx, D-01 a D-08 com a opção **recomendada**) e `docs/03-modelo-de-dados.md` (tabelas, enums, DM-01 a DM-25 com o **padrão adotado**).
 > **Leitor principal:** IA de código. Cada fluxo tem ID `FL-xx`, cada tela `TL-xxx`, cada erro `E-xx.y` (erro `y` do fluxo `FL-xx`), cada decisão em aberto deste documento `DFT-xx` (§7). Use os IDs em componentes, testes e commits.
 > **Prioridade:** se este documento divergir dos docs 00, 02 ou 03, valem eles. Nada aqui altera uma `DEC`, `RN` ou `DM`.
 
@@ -281,20 +281,25 @@ Passos – reativar: ADM clica "Reativar" → `ATIVO` (RN-141, exceção inferid
 
 Passos – criar:
 1. ADM: em TL-110, aba Contratos, clica "Novo contrato" → TL-112.
-2. ADM: informa início, fim, nº da ART (obrigatório, DM-09), valor total e índice de reajuste (obrigatórios, DEC-43; com "Percentual fixo", também o %); opcionais código TH e revisão; salva.
+2. ADM: informa início, fim, nº da ART (obrigatório, DM-09), valor total e índice de reajuste (obrigatórios, DEC-43; com "Percentual fixo", também o %), frequência de visitas (obrigatória, DEC-45; o padrão do formulário novo é "Mensal") e, se quiser, ajusta a grade de meses de visita; opcionais código TH e revisão; salva.
 3. Sistema: valida `end_date > start_date` e sobreposição (RN-143); calcula `month_count` (RN-022) e o estado (RN-142); mostra "{N} meses".
 4. Sistema: mostra o botão "Criar PMOC" (vai para FL-08).
 
 Passos – renovar:
 1. ADM: em TL-112 de um contrato `VIGENTE` ou `ENCERRADO`, clica "Renovar".
-2. Sistema: abre TL-112 novo com `previous_contract_id` preenchido, início sugerido = dia seguinte ao fim do anterior, e valor total, índice de reajuste e % copiados do anterior (UI; RN-197).
-3. ADM: confirma datas, muda valor, índice ou % se precisar (RN-197) e salva. Sistema: grava. Na criação do PMOC (FL-08 passo 2) oferece "Copiar plano do PMOC anterior" (RN-004).
+2. Sistema: abre TL-112 novo com `previous_contract_id` preenchido, início sugerido = dia seguinte ao fim do anterior, e valor total, índice de reajuste e % copiados do anterior (UI; RN-197); frequência de visitas e meses vêm do anterior pelo mês do calendário (UI; RN-202).
+3. ADM: confirma datas, muda valor, índice, %, frequência ou meses se precisar (RN-197, RN-202) e salva. Sistema: grava. Na criação do PMOC (FL-08 passo 2) oferece "Copiar plano do PMOC anterior" (RN-004).
 4. Salvar o contrato novo e emitir o PMOC novo **não** confirmam a renovação. ADM: em TL-112 do contrato novo, clica "Confirmar renovação" (decisão R2 2.1 c; RN-192). Sistema: grava `renewal_confirmed_at` e `renewal_confirmed_by_user_id`; o PMOC do contrato anterior vira `HISTORICO` imediatamente (decisão C10, RN-014); as visitas restantes do contrato anterior continuam válidas e registráveis, com o cronograma existente (decisão R2 2.1 x). Se o contrato anterior já está `ENCERRADO`, o PMOC dele já é histórico e a confirmação só registra a renovação.
 
 Passos – cancelar:
 1. ADM: em TL-112 clica "Cancelar contrato"; informa data de cancelamento (entre início e fim) e motivo (obrigatório).
 2. Sistema: mostra no diálogo o impacto: nº de visitas que serão canceladas e nº de ocorrências que viram Ø (RN-144, RN-076).
 3. ADM: confirma. Sistema: `CANCELADO`, PMOC → `HISTORICO`, visitas futuras → `CANCELADA` com notificação (RN-102), ocorrências futuras sem registro → `NAO_PREVISTA` (`CONTRATO_CANCELADO`).
+
+Passos – mudar a frequência de visitas com PMOC emitido (DEC-45; RN-201):
+1. ADM: em TL-112, muda a frequência ou marca/desmarca meses e clica "Salvar".
+2. Sistema: pede a prévia ao servidor (nada é gravado) e mostra o diálogo de impacto igual ao do FL-09: "Recalcula só meses após {mm/aaaa}: {x} ocorrências entram, {y} saem. Registros OK/NOK e pendências não mudam.", as visitas a agendar criadas ou excluídas, as agendadas que serão canceladas (E-07.7), as iniciadas que não mudam (E-09.2) e "O PDF assinado não muda."; motivo opcional (UF-10).
+3. ADM: confirma. Sistema: grava o contrato e, na mesma transação, recalcula o cronograma (`RECALCULO_VISITAS`) e as visitas não iniciadas (RN-065). "Voltar" desfaz a escolha na tela. Sem mudança na frequência nem nos meses, "Salvar" grava direto, sem diálogo.
 
 | Erro | Condição | Comportamento | Regra |
 |---|---|---|---|
@@ -308,6 +313,8 @@ Passos – cancelar:
 | E-06.8 | Salvar sem valor total, ou com valor zero ou negativo | Erro no campo: "Informe o valor total do contrato." | RN-195, CA-07.4 |
 | E-06.9 | Salvar sem índice de reajuste | Erro no campo: "Escolha o índice de reajuste." | RN-195 |
 | E-06.10 | Índice "Percentual fixo" sem %, ou % fora do limite | Erro no campo: "Informe o percentual de reajuste (maior que 0 e até 100)." [A VALIDAR: limites] | RN-195, CA-07.5 |
+| E-06.11 | Salvar sem frequência de visitas, ou "Personalizada" sem nenhum mês marcado | Erro no campo: "Marque ao menos um mês de visita." | RN-198, CA-07.9 |
+| E-06.12 | Mudar frequência ou meses com contrato `ENCERRADO`, ou PMOC `HISTORICO` | Frequência e grade somente leitura com dica "Frequência travada: o PMOC deste contrato é histórico." (ou "o contrato está encerrado.") | RN-201 exceção, RN-146 |
 
 #### FL-07 – Equipamentos: criar, editar, inativar
 - **Perfil:** ADM · **RF:** RF-09 · **Telas:** TL-110 (aba Equipamentos), TL-111
@@ -1176,6 +1183,8 @@ Aba Contratos e PMOC: lista de contratos (início, fim, meses, ART, TH-revisão,
 | Valor total | moeda (máscara `R$ 12.000,00`; grava só o número) | sim (DEC-43) | > 0, até 2 casas (E-06.8); editável a qualquer momento, exceto `CANCELADO`; na renovação vem do anterior (RN-197) | `contract.total_value` |
 | Índice de reajuste | seleção: "IGP-M", "IPCA", "INPC", "Sem reajuste", "Percentual fixo" | sim (DEC-43) | E-06.9; editável como o valor | `contract.adjustment_index` |
 | Percentual de reajuste | número com `%` (ex.: `5,00 %`) | só com "Percentual fixo" | > 0 e ≤ 100, até 2 casas (E-06.10); some e é limpo quando o índice muda para outro | `contract.adjustment_percent` |
+| Frequência de visitas | seleção: "Mensal", "Bimestral", "Trimestral", "Semestral", "Anual", "Personalizada" | sim (DEC-45) | E-06.11; escolher uma fixa refaz a grade (RN-198); somente leitura em E-06.12; na renovação vem do anterior (RN-202) | `contract.visit_frequency` |
+| Meses de visita | grade de caixas, uma por mês da vigência (`mm/aa`), agrupadas por ano, com o total "{n} visitas em {N} meses" | sim (≥ 1) | marcar ou desmarcar numa frequência fixa troca para "Personalizada" (RN-198); mudar as datas antes da emissão refaz a grade (RN-203); com PMOC emitido, salvar abre o diálogo de impacto (FL-06, RN-201) | `contract.visit_months` |
 | Estado | somente leitura | — | RN-142 | `contract.status` |
 | Data de cancelamento / motivo | somente leitura, quando cancelado | — | — | `contract.cancelled_on`, `cancellation_reason` |
 
@@ -1194,6 +1203,12 @@ Aba Contratos e PMOC: lista de contratos (início, fim, meses, ART, TH-revisão,
 | Vazio | Novo contrato: formulário vazio. |
 | Carregando / Erro | Padrão §1.2. |
 | `CANCELADO` | Tudo somente leitura; faixa "Contrato cancelado em {data}: {motivo}". |
+
+**Implementação (Etapa 11, frequência de visitas – DEC-45):**
+- Migração 0028: `visit_frequency`, `visit_months`, funções `visit_frequency_months` e `contract_visit_months_ok`, `CHECK` e o valor `RECALCULO_VISITAS` em `unscheduled_reason` (03 `contract`, DM-25). Contratos existentes viram `MENSAL` com todos os meses.
+- A grade e a troca automática para "Personalizada" são da tela; o servidor recebe frequência e lista e valida com Zod e com o `CHECK` (RN-198). As listas de contratos não mudam.
+- Com PMOC `EMITIDO` ou `ASSINADO_CLIENTE`, salvar com frequência ou meses diferentes pede a prévia (mesma função de recálculo da aba Plano, módulo `pmoc` pelo `index.ts`) e grava contrato e recálculo na mesma transação (RN-201).
+- Não aparece no portal do cliente, no app do técnico nem no PDF do PMOC (decisão do usuário em 09/12/2026: o layout do PDF não muda).
 
 **Implementação (Etapa 11, valor e reajuste – DEC-43):**
 - Migração 0026: colunas `NOT NULL` e CHECKs (03 `contract`, DM-24). Não há contrato sem valor.
@@ -1220,10 +1235,10 @@ Aba Plano (uma tabela por tipo presente; atividades ordenadas por RN-051):
 | Tipo | título do bloco (nome e nº de equipamentos ativos) | — | — | `pmoc_activity.equipment_type_id` |
 | Atividade | somente leitura | — | — | `pmoc_activity.title` |
 | Natureza / unidade | somente leitura | — | — | `pmoc_activity.nature`, `unit` |
-| Periodicidade | seleção `MM/MB/MT/MS/MA` | sim | só ADM; em PMOC `HISTORICO` somente leitura | `pmoc_activity.periodicity` |
+| Periodicidade | seleção `MM/MB/MT/MS/MA` | sim | só ADM; em PMOC `HISTORICO` somente leitura; aviso "Mais frequente que as visitas do contrato: prevista só nos meses de visita." quando a RN-200 se aplica (não bloqueia) | `pmoc_activity.periodicity` |
 | Remover / incluir atividade | botão | — | [A VALIDAR] (RF-10.3). "Remover" fica **bloqueado** com a mensagem "Há visita em andamento com esta atividade: {técnico}, {data}" enquanto existir visita `EM_ANDAMENTO` com ocorrência dela (RN-183; decisão R2 2.3 b) | `pmoc_activity.removed_at`, `activity_template_id = NULL` |
 
-Aba Cronograma: grade por tipo, linhas = atividades, colunas = meses 1..N com mês/ano; célula com "•" quando prevista, "Ø" quando não (UI). Em `RASCUNHO` é cálculo de pré-visualização (DM-05).
+Aba Cronograma: grade por tipo, linhas = atividades, colunas = meses 1..N com mês/ano; célula com "•" quando prevista, "Ø" quando não (UI). Em `RASCUNHO` é cálculo de pré-visualização (DM-05), já com os meses de visita do contrato (RN-199); o cabeçalho da grade marca os meses sem visita (UI).
 
 Aba Versões e assinaturas: lista de `pmoc_version` (nº, emitida em, por, motivo, estado `AGUARDANDO_ASSINATURA`/`ASSINADO_CLIENTE`/`SUBSTITUIDA`, assinada por/em, atual) com "Baixar PDF" e "Baixar PDF assinado"; notas de acompanhamento (`document_follow_up_note`).
 
@@ -1261,7 +1276,7 @@ Aba Ficha histórico: grade por equipamento com os estados da ocorrência (rótu
 - **O que muda:** com o PMOC `EMITIDO` ou `ASSINADO_CLIENTE`, a aba Plano aceita as mesmas ações do rascunho (periodicidade, remover, voltar ao plano, incluir da biblioteca, incluir nova). Cada ação grava e recalcula na **mesma transação**: cronograma só nos meses após o corrente (RN-032, RN-183, RN-184) e visitas não iniciadas (RN-065). `HISTORICO` continua somente leitura (E-09.1).
 - **Diálogo de impacto:** antes de gravar, toda ação pede a prévia ao servidor (nada é gravado) e mostra "Recalcula só meses após {mm/aaaa}: {x} ocorrências entram, {y} saem. Registros OK/NOK e pendências não mudam." Também lista as visitas canceladas (E-07.7), as visitas a agendar excluídas ou criadas e as visitas iniciadas que não mudam (E-09.2), e avisa "O PDF assinado não muda.". O motivo é opcional (UF-10) e vai para `audit_log.reason` com os valores anterior e novo (CA-10.2). "Voltar" desfaz a escolha na tela. Em `RASCUNHO` não há diálogo: a mudança vale na hora (RN-006).
 - **Bloqueio da RN-183:** com visita `EM_ANDAMENTO` que tem ocorrência da atividade, "Remover" responde "Há visita em andamento com esta atividade: {técnico}, {dd/mm/aaaa}." A data é a agendada ou, sem agenda, o dia em que a visita começou.
-- **Faixa "Plano alterado após a emissão da versão {n}. O PDF assinado não muda." (D-07 a):** aparece quando o plano de hoje difere do retrato da versão atual (`pmoc_version.snapshot`), comparando as atividades com a periodicidade e os equipamentos `ATIVO`. Voltar ao que está no PDF apaga a faixa. Mudança só descritiva de equipamento (TAG, ambiente) não conta (inferido de RN-015 `[A VALIDAR]`). O botão "Emitir nova versão" chega com a nova versão (RN-016).
+- **Faixa "Plano alterado após a emissão da versão {n}. O PDF assinado não muda." (D-07 a):** aparece quando o plano de hoje difere do retrato da versão atual (`pmoc_version.snapshot`), comparando as atividades com a periodicidade e os equipamentos `ATIVO` e, desde a DEC-45, os meses previstos de cada atividade (mudança dos meses de visita do contrato, RN-201). Voltar ao que está no PDF apaga a faixa. Mudança só descritiva de equipamento (TAG, ambiente) não conta (inferido de RN-015 `[A VALIDAR]`). O botão "Emitir nova versão" chega com a nova versão (RN-016).
 - **Aba Cronograma com PMOC emitido:** mostra as ocorrências gravadas (HM-1), não a periodicidade de hoje. Um mês fica "•" se a atividade está prevista para algum equipamento. O total conta as células não `Ø`.
 
 **Implementação (Etapa 4, parte 7 – aba Versões e assinaturas):**
