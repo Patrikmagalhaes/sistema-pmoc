@@ -42,7 +42,7 @@ do cliente).
      preenche as colunas novas); o resto da versão antiga funciona;
    - com a versão nova no ar e a 0028 ainda não aplicada, as telas de contrato e a emissão falham.
 
-   Então, para a 0028: (a) escolher um horário sem uso; (b) **desligar o Autodeploy** antes do merge (passo
+   Então, para a 0028: (a) com usuários reais, escolher um horário sem uso (enquanto só há dados fictícios, o horário não importa, mas a ordem sim); (b) **desligar o Autodeploy** antes do merge (passo
    6), para o deploy não começar antes da migração; (c) aplicar a migração e, logo em seguida, fazer o
    deploy (passo 8); (d) entre os dois, não criar nem renovar contrato. Depois do deploy, religar o
    Autodeploy.
