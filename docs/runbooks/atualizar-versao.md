@@ -35,6 +35,17 @@ do cliente).
    Supabase pode recusar a senha nova por alguns minutos (aconteceu em 08/12/2026).
    O banco vem antes do código porque a migração segue o padrão expandir → migrar → contrair (MG-02): a
    versão no ar continua funcionando com o banco novo.
+   **Exceção: migração `0028_frequencia_visitas` (DEC-45, Etapa 11.4).** Ela **não** é expandir → migrar →
+   contrair: as colunas `visit_frequency` e `visit_months` de `contract` nascem `NOT NULL`, sem valor
+   padrão (DM-25). Por isso:
+   - com a 0028 aplicada e a versão antiga no ar, **criar e renovar contrato falham** (a versão antiga não
+     preenche as colunas novas); o resto da versão antiga funciona;
+   - com a versão nova no ar e a 0028 ainda não aplicada, as telas de contrato e a emissão falham.
+
+   Então, para a 0028: (a) escolher um horário sem uso; (b) **desligar o Autodeploy** antes do merge (passo
+   6), para o deploy não começar antes da migração; (c) aplicar a migração e, logo em seguida, fazer o
+   deploy (passo 8); (d) entre os dois, não criar nem renovar contrato. Depois do deploy, religar o
+   Autodeploy.
 8. **Deploy:** no Dokploy, aba **Deployments**. Sem Autodeploy, clicar em **Deploy**. Esperar **Done**
    (cerca de 2 min; a versão antiga fica no ar até lá).
 9. **Conferir:** `https://thermoteste.tech/api/health/ready` com 200 e `degraded: false`, `/login` com 200
@@ -46,5 +57,5 @@ do cliente).
 |---|---|
 | CI vermelho | Abrir o passo que falhou em **Actions**, corrigir na branch e enviar de novo. |
 | Deploy **Error** ou **Cancelled** | Ler o log do deploy. Sem swap, o build pode ser cancelado ([instalar-vps.md](instalar-vps.md), passo 6). |
-| Site quebrado depois do deploy | Dokploy → **Deployments** → voltar ao deploy anterior. Migração aplicada não atrapalha a versão antiga (MG-02). |
+| Site quebrado depois do deploy | Dokploy → **Deployments** → voltar ao deploy anterior. Migração aplicada não atrapalha a versão antiga (MG-02), **exceto a 0028**: depois dela a versão antiga não cria nem renova contrato e, se um contrato já tiver frequência diferente de mensal, ela trata o contrato como mensal ao emitir ou recalcular o cronograma. Com a 0028, prefira corrigir e subir de novo em vez de voltar. |
 | `password authentication failed` no passo 7 | Conferir a senha. Se ela acabou de ser trocada, esperar uns 10 minutos e rodar de novo. |
